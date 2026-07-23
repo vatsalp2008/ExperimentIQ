@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: stg_events
+    description: "Bot-free, deduplicated event stream."
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: event_type
+        tests:
+          - accepted_values:
+              values: ["pageview", "click", "add_to_cart", "purchase"]
+
+  - name: stg_assignments
+    description: "One variant per (experiment, user)."
+    columns:
+      - name: variant
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["control", "treatment"]
+      - name: user_id
+        tests: [not_null]
+
+  - name: stg_experiments
+    columns:
+      - name: experiment_id
+        tests: [unique, not_null]
+      - name: traffic_split
+        tests: [not_null]
+
+  - name: stg_user_covariates
+    columns:
+      - name: user_id
+        tests: [unique, not_null]

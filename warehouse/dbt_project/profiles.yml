@@ -1,0 +1,10 @@
+experimentiq:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Same DuckDB file the simulator writes to. Overridable via env var so CI
+      # and the CLI can point elsewhere. Default is the repo-root warehouse file.
+      path: "{{ env_var('EXPERIMENTIQ_DUCKDB', '../../experimentiq.duckdb') }}"
+      schema: main
+      threads: 4

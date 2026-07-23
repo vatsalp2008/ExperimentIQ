@@ -1,0 +1,74 @@
+"""Event/record sinks.
+
+The simulator writes through an :class:`EventSink` interface. The default
+:class:`DuckDBSink` bulk-loads directly into the DuckDB raw layer (zero infra).
+A KafkaSink is a later phase and drops in behind the same interface without
+touching the simulator.
+"""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+from config import DUCKDB_PATH, ROOT
+
+SCHEMA_SQL = ROOT / "warehouse" / "schema.sql"
+
+# Column order must match warehouse/schema.sql for positional INSERT.
+_TABLE_COLUMNS = {
+    "events": [
+        "event_id", "user_id", "session_id", "event_type", "page",
+        "revenue", "ts", "device_type", "country", "is_bot", "received_at",
+    ],
+    "assignments": [
+        "assignment_id", "experiment_id", "user_id", "variant",
+        "assigned_at", "eligibility",
+    ],
+    "experiments": [
+        "experiment_id", "name", "hypothesis", "primary_metric",
+        "guardrail_metrics", "traffic_split", "start_date", "end_date", "status",
+    ],
+    "user_covariates": [
+        "user_id", "pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases",
+        "account_age_days", "country", "device_type",
+    ],
+}
+
+
+class EventSink(ABC):
+    @abstractmethod
+    def write(self, table: str, df: pd.DataFrame) -> int:
+        """Persist ``df`` to ``table`` (unqualified name). Returns rows written."""
+
+    def close(self) -> None:  # pragma: no cover - trivial
+        pass
+
+
+class DuckDBSink(EventSink):
+    """Loads records straight into the DuckDB ``raw`` schema."""
+
+    def __init__(self, db_path: Path | str = DUCKDB_PATH, reset: bool = True):
+        self.db_path = Path(db_path)
+        if reset and self.db_path.exists():
+            self.db_path.unlink()
+            wal = self.db_path.with_suffix(self.db_path.suffix + ".wal")
+            if wal.exists():
+                wal.unlink()
+        self.con = duckdb.connect(str(self.db_path))
+        self.con.execute(SCHEMA_SQL.read_text())
+
+    def write(self, table: str, df: pd.DataFrame) -> int:
+        if table not in _TABLE_COLUMNS:
+            raise ValueError(f"unknown table: {table}")
+        cols = _TABLE_COLUMNS[table]
+        ordered = df[cols]  # KeyError here surfaces schema/df drift early
+        self.con.register("_incoming", ordered)
+        self.con.execute(f"INSERT INTO raw.{table} SELECT * FROM _incoming")
+        self.con.unregister("_incoming")
+        return len(ordered)
+
+    def close(self) -> None:
+        self.con.close()

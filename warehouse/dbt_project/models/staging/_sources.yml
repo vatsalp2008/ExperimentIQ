@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: "Raw landing tables populated by the event simulator."
+    tables:
+      - name: events
+      - name: assignments
+      - name: experiments
+      - name: user_covariates

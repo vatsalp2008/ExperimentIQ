@@ -1,0 +1,29 @@
+# ExperimentIQ — Phase 1 dependencies
+# Target interpreter: Python 3.12 (see ADR-008).
+# dbt 1.10 does not run on Python 3.14 (mashumaro serialization breaks), and the
+# latest dbt-core pulls an experimental parser that builds via a network download.
+# Python 3.12 is the stable sweet spot for the dbt + scientific stack.
+
+# Core scientific stack
+numpy>=2.1
+pandas>=2.2
+scipy>=1.14
+statsmodels>=0.14
+scikit-learn>=1.5
+
+# Warehouse + transformation (pinned to the stable 1.10 line)
+duckdb>=1.1
+dbt-core==1.10.22
+dbt-duckdb==1.10.1
+
+# Simulator + app plumbing
+faker>=30.0
+pydantic>=2.9
+typer>=0.15
+rich>=13.9
+
+# Testing
+pytest>=8.3
+
+# NOTE: DoWhy / EconML intentionally excluded (see ADR-008).
+# DiD is implemented via statsmodels OLS and PSM via scikit-learn.

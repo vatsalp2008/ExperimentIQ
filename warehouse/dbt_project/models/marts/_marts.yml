@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: experiment_metrics
+    description: "One row per user per experiment. The core analytical table."
+    columns:
+      - name: variant
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["control", "treatment"]
+      - name: user_id
+        tests: [not_null]
+      - name: converted
+        tests:
+          - accepted_values:
+              values: [0, 1]
+
+  - name: experiment_summary
+    columns:
+      - name: n_users
+        tests: [not_null]
+
+  - name: srm_check
+    columns:
+      - name: experiment_id
+        tests: [unique, not_null]
+      - name: observed_treatment_split
+        tests: [not_null]
