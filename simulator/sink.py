@@ -72,3 +72,25 @@ class DuckDBSink(EventSink):
 
     def close(self) -> None:
         self.con.close()
+
+
+class KafkaSink(EventSink):
+    """Publishes the event stream to Kafka (Phase 3).
+
+    Only the high-volume ``events`` table streams through Kafka; the dimension
+    tables (experiments/assignments/user_covariates) are configuration data and
+    are seeded straight into DuckDB (see ``cli.py kafka-seed``). A consumer drains
+    the topic into ``raw.events``.
+    """
+
+    def __init__(self):
+        from simulator import kafka_io
+
+        self._kafka_io = kafka_io
+
+    def write(self, table: str, df: pd.DataFrame) -> int:
+        if table != "events":
+            raise NotImplementedError(
+                f"KafkaSink streams only 'events'; seed '{table}' via DuckDBSink"
+            )
+        return self._kafka_io.publish_events(df)

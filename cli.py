@@ -26,7 +26,7 @@ from simulator.ecommerce_simulator import (
     build_experiment_row,
     generate_events,
 )
-from simulator.sink import DuckDBSink
+from simulator.sink import DuckDBSink, KafkaSink
 from simulator.user_profiles import generate_covariates, generate_users
 from stats_engine import power as power_mod
 from stats_engine.causal import did, psm
@@ -333,6 +333,104 @@ def power(
     if res.estimated_days_to_significance:
         table.add_row("estimated days", f"{res.estimated_days_to_significance:.1f}")
     console.print(table)
+
+
+def _seed_dimensions(cfg: SimConfig):
+    """Write experiments/assignments/covariates to DuckDB, return (users, assignments)."""
+    users = generate_users(cfg.n_users)
+    assignments = build_assignments(users, cfg)
+    sink = DuckDBSink(reset=True)  # fresh warehouse, empty raw.events
+    sink.write("experiments", build_experiment_row(cfg))
+    sink.write("user_covariates", generate_covariates(users))
+    sink.write("assignments", assignments)
+    sink.close()
+    return users, assignments
+
+
+def _consume_into_duckdb(idle_timeout: float, expected: int | None) -> int:
+    """Drain the events topic into raw.events. Returns rows loaded."""
+    from simulator import kafka_io
+
+    batch: list[dict] = []
+    for rec in kafka_io.consume_events(idle_timeout=idle_timeout, max_records=expected):
+        batch.append(rec)
+    if not batch:
+        return 0
+    df = pd.DataFrame(batch)
+    df["ts"] = pd.to_datetime(df["ts"])
+    df["received_at"] = pd.to_datetime(df["received_at"])
+    df["revenue"] = pd.to_numeric(df["revenue"], errors="coerce")
+    df["is_bot"] = df["is_bot"].astype(bool)
+    sink = DuckDBSink(reset=False)  # append; keep dimension tables
+    n = sink.write("events", df)
+    sink.close()
+    return n
+
+
+@app.command("kafka-seed")
+def kafka_seed(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
+    """Seed dimension tables into DuckDB (run before producing/consuming)."""
+    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
+    _seed_dimensions(cfg)
+    console.print("[green]Seeded[/] experiments/assignments/user_covariates into DuckDB.")
+
+
+@app.command("kafka-produce")
+def kafka_produce(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
+    """Generate events and publish them to the Kafka 'raw-events' topic."""
+    from simulator import kafka_io
+
+    if not kafka_io.broker_reachable():
+        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
+        raise typer.Exit(1)
+    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
+    users = generate_users(cfg.n_users)
+    assignments = build_assignments(users, cfg)
+    events = generate_events(users, assignments, cfg)
+    console.print(f"Publishing [bold]{len(events):,}[/] events to '{kafka_io.EVENTS_TOPIC}'…")
+    n = KafkaSink().write("events", events)
+    console.print(f"[green]Published[/] {n:,} events.")
+
+
+@app.command("kafka-consume")
+def kafka_consume(idle_timeout: float = 5.0):
+    """Consume events from Kafka and load them into DuckDB raw.events."""
+    from simulator import kafka_io
+
+    if not kafka_io.broker_reachable():
+        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
+        raise typer.Exit(1)
+    console.print("Consuming events (until the stream is idle)…")
+    n = _consume_into_duckdb(idle_timeout, expected=None)
+    console.print(f"[green]Loaded[/] {n:,} events into DuckDB. Next: [bold]make dbt-build[/]")
+
+
+@app.command("kafka-roundtrip")
+def kafka_roundtrip(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
+    """Full streaming demo in one process: seed → produce → consume → verify."""
+    from simulator import kafka_io
+
+    if not kafka_io.broker_reachable():
+        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
+        raise typer.Exit(1)
+
+    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
+    users, assignments = _seed_dimensions(cfg)
+    events = generate_events(users, assignments, cfg)
+
+    console.print(f"Producing [bold]{len(events):,}[/] events → Kafka…")
+    published = KafkaSink().write("events", events)
+    console.print(f"Consuming back from Kafka → DuckDB…")
+    loaded = _consume_into_duckdb(idle_timeout=6.0, expected=published)
+
+    ok = loaded == published
+    console.print(
+        f"[{'green' if ok else 'red'}]{'✓' if ok else '✗'}[/] "
+        f"published {published:,} == loaded {loaded:,}: {ok}. "
+        "Next: [bold]make dbt-build && make run-experiment[/]"
+    )
+    if not ok:
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":

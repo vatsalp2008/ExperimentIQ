@@ -12,7 +12,7 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark causal-demo power test demo \
-        api up down dashboard
+        api up down kafka-seed kafka-produce kafka-consume kafka-roundtrip dashboard
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -62,6 +62,26 @@ demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
 api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
 
+# --- Kafka streaming (Phase 3) -----------------------------------------------
+up:  ## Start the Kafka broker (KRaft, single node)
+	docker compose up -d
+	@echo "Kafka starting on localhost:9092 — give it ~15s, then: make kafka-roundtrip"
+
+down:  ## Stop and remove the Kafka broker
+	docker compose down
+
+kafka-seed:  ## Seed dimension tables into DuckDB (before produce/consume)
+	$(PY) cli.py kafka-seed
+
+kafka-produce:  ## Publish simulated events to the Kafka topic
+	$(PY) cli.py kafka-produce
+
+kafka-consume:  ## Drain the Kafka topic into DuckDB raw.events
+	$(PY) cli.py kafka-consume
+
+kafka-roundtrip:  ## One-shot streaming demo: seed -> produce -> consume -> verify
+	$(PY) cli.py kafka-roundtrip
+
 # --- Deferred to later phases -------------------------------------------------
-up down dashboard:
-	@echo "'$@' arrives in a later phase (Kafka / React). See README."
+dashboard:
+	@echo "'$@' arrives in a later phase (React). See README."

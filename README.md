@@ -6,11 +6,12 @@ through a dbt transformation layer to a statistically rigorous readout —
 CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method ratio
 metrics, novelty detection, and causal inference (DiD + PSM).
 
-> **Status — Phases 1–2 complete.** Ships the tested analytical spine (warehouse
-> + dbt models + event simulator + statistical engine + CLI) **and** a FastAPI
-> backend with experiment CRUD, a results/health API, and a live-metrics
-> WebSocket — all verified end-to-end (38 tests green). Kafka streaming and the
-> React dashboard are later phases (see [ADR-008](docs/ADR-008-phase1-deviations.md)).
+> **Status — Phases 1–3 complete.** Ships the tested analytical spine (warehouse
+> + dbt models + event simulator + statistical engine + CLI), a FastAPI backend
+> (experiment CRUD, results/health API, live-metrics WebSocket), **and** a Kafka
+> streaming path (KRaft broker via Docker → consumer → DuckDB) — all verified
+> end-to-end (40 tests green, incl. a live-broker round-trip). The React dashboard
+> is the remaining phase (see [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
 
@@ -108,9 +109,30 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
 uses — so the API and CLI can never disagree.
 
+## Kafka streaming (Phase 3)
+
+The event transport is pluggable: the default `DuckDBSink` writes straight to the
+warehouse, and `KafkaSink` publishes the event stream to a Kafka topic instead.
+A single-broker **KRaft** Kafka runs via Docker Compose (no ZooKeeper).
+
+```bash
+make up                # start the Kafka broker (localhost:9092)
+make kafka-roundtrip   # seed dims → produce events → consume → DuckDB (one shot)
+# or, the "real" two-terminal streaming flow:
+make kafka-seed        # dimension tables → DuckDB
+make kafka-consume     # terminal A: drain the topic into DuckDB
+make kafka-produce     # terminal B: stream events to the topic
+make down              # stop the broker
+```
+
+The streamed data flows through the *same* dbt models and statistical engine, so
+`make dbt-build && make run-experiment` produces an identical readout to the
+direct path — verified in the round-trip test.
+
 ## Quick start
 
-Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)).
+Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)) and Docker
+(for the optional Kafka path).
 
 ```bash
 make install          # venv + dependencies
@@ -136,7 +158,8 @@ make dbt-docs         # lineage graph
 
 ```
 experimentiq/
-├── simulator/            # user profiles, funnel simulator, pluggable sink
+├── simulator/            # user profiles, funnel simulator, pluggable sink, kafka_io
+├── docker-compose.yml    # single-broker Kafka (KRaft) for the streaming path
 ├── assignment_service/   # consistent-hashing assignment + eligibility (service later)
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
