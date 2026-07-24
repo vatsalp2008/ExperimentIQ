@@ -12,7 +12,7 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark causal-demo power test demo \
-        up down api dashboard
+        api up down dashboard
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -59,6 +59,9 @@ test:  ## Run the statistical unit tests
 
 demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
 
+api:  ## Start the FastAPI backend (http://localhost:8000/docs)
+	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
+
 # --- Deferred to later phases -------------------------------------------------
-up down api dashboard:
-	@echo "'$@' arrives in a later phase (Kafka / FastAPI / React). See README."
+up down dashboard:
+	@echo "'$@' arrives in a later phase (Kafka / React). See README."

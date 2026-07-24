@@ -1,0 +1,88 @@
+"""Experiment CRUD + lifecycle endpoints."""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+
+from api.db import read_conn, write_conn
+from api.schemas import ExperimentCreate, ExperimentOut
+
+router = APIRouter(prefix="/experiments", tags=["experiments"])
+
+_COLUMNS = (
+    "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
+    "traffic_split, start_date, end_date, status"
+)
+
+
+def _row_to_out(row) -> ExperimentOut:
+    return ExperimentOut(
+        experiment_id=row[0],
+        name=row[1],
+        hypothesis=row[2],
+        primary_metric=row[3],
+        guardrail_metrics=list(row[4]) if row[4] is not None else [],
+        traffic_split=row[5],
+        start_date=row[6],
+        end_date=row[7],
+        status=row[8],
+    )
+
+
+@router.get("", response_model=list[ExperimentOut])
+def list_experiments():
+    with read_conn() as con:
+        rows = con.execute(f"select {_COLUMNS} from raw.experiments order by experiment_id").fetchall()
+    return [_row_to_out(r) for r in rows]
+
+
+@router.get("/{experiment_id}", response_model=ExperimentOut)
+def get_experiment(experiment_id: str):
+    with read_conn() as con:
+        row = con.execute(
+            f"select {_COLUMNS} from raw.experiments where experiment_id = ?",
+            [experiment_id],
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="experiment not found")
+    return _row_to_out(row)
+
+
+@router.post("", response_model=ExperimentOut, status_code=201)
+def create_experiment(payload: ExperimentCreate):
+    with write_conn() as con:
+        exists = con.execute(
+            "select 1 from raw.experiments where experiment_id = ?",
+            [payload.experiment_id],
+        ).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="experiment_id already exists")
+        con.execute(
+            "insert into raw.experiments values (?,?,?,?,?,?,?,?,?)",
+            [
+                payload.experiment_id, payload.name, payload.hypothesis,
+                payload.primary_metric, payload.guardrail_metrics,
+                payload.traffic_split, payload.start_date, payload.end_date,
+                "draft",
+            ],
+        )
+    return get_experiment(payload.experiment_id)
+
+
+_TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "shipped"}
+
+
+@router.post("/{experiment_id}/{action}", response_model=ExperimentOut)
+def transition(experiment_id: str, action: str):
+    if action not in _TRANSITIONS:
+        raise HTTPException(status_code=400, detail=f"unknown action '{action}'")
+    with write_conn() as con:
+        found = con.execute(
+            "select 1 from raw.experiments where experiment_id = ?", [experiment_id]
+        ).fetchone()
+        if not found:
+            raise HTTPException(status_code=404, detail="experiment not found")
+        con.execute(
+            "update raw.experiments set status = ? where experiment_id = ?",
+            [_TRANSITIONS[action], experiment_id],
+        )
+    return get_experiment(experiment_id)

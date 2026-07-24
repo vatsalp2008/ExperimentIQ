@@ -1,0 +1,34 @@
+"""ExperimentIQ FastAPI application."""
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from api.routers import experiments, health, results
+from api.ws import live_metrics
+
+app = FastAPI(
+    title="ExperimentIQ API",
+    version="0.2.0",
+    description="Experiment CRUD, statistical results, pipeline health, and a "
+    "live-metrics WebSocket. Backed by the DuckDB warehouse.",
+)
+
+# The React dashboard (Phase 4) runs on a different origin in dev.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(experiments.router)
+app.include_router(results.router)
+app.include_router(health.router)
+app.include_router(live_metrics.router)
+
+
+@app.get("/", tags=["root"])
+def root():
+    return {"service": "ExperimentIQ", "version": app.version, "docs": "/docs"}

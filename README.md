@@ -6,10 +6,11 @@ through a dbt transformation layer to a statistically rigorous readout —
 CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method ratio
 metrics, novelty detection, and causal inference (DiD + PSM).
 
-> **Status — Phase 1 (foundation).** This repo currently ships the tested
-> analytical spine: warehouse + dbt models + event simulator + statistical engine
-> + CLI, all verified end-to-end. Kafka streaming, the FastAPI/WebSocket backend,
-> and the React dashboard are later phases (see [ADR-008](docs/ADR-008-phase1-deviations.md)).
+> **Status — Phases 1–2 complete.** Ships the tested analytical spine (warehouse
+> + dbt models + event simulator + statistical engine + CLI) **and** a FastAPI
+> backend with experiment CRUD, a results/health API, and a live-metrics
+> WebSocket — all verified end-to-end (38 tests green). Kafka streaming and the
+> React dashboard are later phases (see [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
 
@@ -90,6 +91,23 @@ scale; the speedup grows with event volume.
 
 ---
 
+## API (Phase 2)
+
+`make api` starts the FastAPI backend at `http://localhost:8000` (interactive
+docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/experiments` · `/experiments/{id}` | List / fetch experiment config |
+| POST | `/experiments` | Create an experiment (status `draft`) |
+| POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
+| GET | `/results/{id}` | Full statistical readout (SRM, Welch, CUPED, delta, sequential, novelty, corrected) |
+| GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
+| WS | `/ws/experiments/{id}/live` | Streams cumulative metrics day-by-day |
+
+The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
+uses — so the API and CLI can never disagree.
+
 ## Quick start
 
 Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)).
@@ -97,6 +115,7 @@ Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)).
 ```bash
 make install          # venv + dependencies
 make demo             # seed → dbt build → statistical readout
+make api              # start the FastAPI backend (/docs for Swagger UI)
 ```
 
 Or step by step:
@@ -107,7 +126,7 @@ make dbt-build        # run all dbt models + data tests
 make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
 make causal-demo      # DiD + PSM
-make test             # statistical unit tests
+make test             # statistical + API unit tests
 make dbt-docs         # lineage graph
 ```
 
@@ -123,8 +142,9 @@ experimentiq/
 │   ├── schema.sql        # DuckDB raw-layer DDL
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
 ├── stats_engine/         # the statistical core (+ causal/)
-├── tests/                # oracle-checked pytest suite
-├── analysis.py           # orchestration (reused by the future API)
+├── api/                  # FastAPI backend: routers/, ws/, schemas, db
+├── tests/                # oracle-checked pytest suite (stats + API)
+├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── docs/                 # ADR-001 … ADR-008
 ├── Makefile

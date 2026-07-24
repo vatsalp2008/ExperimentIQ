@@ -31,11 +31,21 @@ class CorrectionResult:
     alpha: float
 
 
+def _result(method: str, reject, adjusted, alpha: float) -> CorrectionResult:
+    # Cast out of numpy so the result is JSON/Pydantic serializable.
+    return CorrectionResult(
+        method=method,
+        reject=[bool(x) for x in reject],
+        adjusted_p_values=[float(x) for x in adjusted],
+        alpha=alpha,
+    )
+
+
 def bonferroni(p_values: list[float], alpha: float = 0.05) -> CorrectionResult:
     p = np.asarray(p_values, dtype=float)
     m = len(p)
     adjusted = np.minimum(p * m, 1.0)
-    return CorrectionResult("bonferroni", list(adjusted < alpha), list(adjusted), alpha)
+    return _result("bonferroni", adjusted < alpha, adjusted, alpha)
 
 
 def holm(p_values: list[float], alpha: float = 0.05) -> CorrectionResult:
@@ -51,7 +61,7 @@ def holm(p_values: list[float], alpha: float = 0.05) -> CorrectionResult:
         adj_sorted[i] = min(running_max, 1.0)
     adjusted = np.empty(m)
     adjusted[order] = adj_sorted
-    return CorrectionResult("holm", list(adjusted < alpha), list(adjusted), alpha)
+    return _result("holm", adjusted < alpha, adjusted, alpha)
 
 
 def benjamini_hochberg(p_values: list[float], alpha: float = 0.05) -> CorrectionResult:
@@ -65,6 +75,4 @@ def benjamini_hochberg(p_values: list[float], alpha: float = 0.05) -> Correction
     adj_sorted = np.minimum(adj_sorted, 1.0)
     adjusted = np.empty(m)
     adjusted[order] = adj_sorted
-    return CorrectionResult(
-        "benjamini_hochberg", list(adjusted < alpha), list(adjusted), alpha
-    )
+    return _result("benjamini_hochberg", adjusted < alpha, adjusted, alpha)
