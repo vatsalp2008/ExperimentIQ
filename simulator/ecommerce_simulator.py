@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -58,7 +58,8 @@ class SimConfig:
     n_users: int = 20_000
     n_days: int = 21
     traffic_split: float = 0.5
-    start_date: datetime = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    # tz-naive UTC: keeps cast-to-date deterministic across session timezones.
+    start_date: datetime = datetime(2026, 6, 1)
     seed: int = 123
 
 

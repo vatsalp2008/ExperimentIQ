@@ -94,14 +94,18 @@ def _to_boundary(method: str, n_looks: int, alpha: float, z: np.ndarray) -> Boun
 def always_valid_pvalue(
     control: np.ndarray,
     treatment: np.ndarray,
-    rho: float = 0.5,
+    rho: float = 0.1,
 ) -> float:
     """mSPRT always-valid p-value for a difference in means.
 
     ``rho`` sets the mixing standard deviation as a fraction of the pooled
-    standard deviation (the analyst's rough prior on the effect scale). The
-    returned p-value can be evaluated at ANY sample size without inflating the
-    Type I error -- unlike a fixed-horizon p-value.
+    standard deviation -- the analyst's a-priori guess at the plausible effect
+    scale. It should be tuned to roughly the effect you care about: too large a
+    ``rho`` (a very diffuse prior) makes the test badly under-powered because it
+    hedges for enormous effects that never occur, so the default is a modest
+    0.1 (effect ~= 10% of a standard deviation). The returned p-value is valid
+    at ANY sample size, so you may peek continuously without inflating Type I
+    error -- unlike a fixed-horizon p-value.
     """
     control = np.asarray(control, dtype=float)
     treatment = np.asarray(treatment, dtype=float)

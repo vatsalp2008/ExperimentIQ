@@ -21,7 +21,12 @@
       "Bash(git rm *)",
       "Bash(git commit *)",
       "Bash(git push *)",
-      "Bash(.venv/bin/python -m pytest)"
+      "Bash(.venv/bin/python -m pytest)",
+      "Bash(.venv/bin/python cli.py run-experiment)",
+      "Bash(.venv/bin/python cli.py seed)",
+      "Bash(.venv/bin/python cli.py sql-benchmark)",
+      "Bash(.venv/bin/python cli.py causal-demo)",
+      "Bash(.venv/bin/python cli.py power)"
     ]
   }
 }

@@ -1,7 +1,8 @@
 -- ExperimentIQ raw-layer DDL (DuckDB dialect).
 -- Types adapted from the Postgres/BigQuery spec:
 --   UUID        -> VARCHAR (DuckDB has a UUID type but VARCHAR keeps joins simple)
---   TIMESTAMPTZ -> TIMESTAMPTZ (TIMESTAMP WITH TIME ZONE)
+--   TIMESTAMPTZ -> TIMESTAMP (tz-naive UTC; keeps cast-to-date deterministic
+--                  regardless of the session timezone -- see ADR-008)
 --   JSONB       -> JSON
 --   TEXT[]      -> VARCHAR[]
 
@@ -15,11 +16,11 @@ CREATE TABLE IF NOT EXISTS raw.events (
     event_type   VARCHAR,     -- 'pageview', 'click', 'add_to_cart', 'purchase'
     page         VARCHAR,
     revenue      DOUBLE,      -- NULL unless event_type = 'purchase'
-    ts           TIMESTAMPTZ, -- event time ('timestamp' is reserved-ish; use ts)
+    ts           TIMESTAMP, -- event time ('timestamp' is reserved-ish; use ts)
     device_type  VARCHAR,     -- 'mobile', 'desktop', 'tablet'
     country      VARCHAR,
     is_bot       BOOLEAN,     -- simulated bot traffic (filtered in staging)
-    received_at  TIMESTAMPTZ  -- warehouse ingestion time (late-arrival detection)
+    received_at  TIMESTAMP    -- warehouse ingestion time (late-arrival detection)
 );
 
 -- Experiment assignments (from the assignment logic).
@@ -28,7 +29,7 @@ CREATE TABLE IF NOT EXISTS raw.assignments (
     experiment_id VARCHAR,
     user_id       VARCHAR,
     variant       VARCHAR,    -- 'control', 'treatment'
-    assigned_at   TIMESTAMPTZ,
+    assigned_at   TIMESTAMP,
     eligibility   JSON        -- why the user was eligible
 );
 
@@ -40,8 +41,8 @@ CREATE TABLE IF NOT EXISTS raw.experiments (
     primary_metric    VARCHAR,
     guardrail_metrics VARCHAR[],
     traffic_split     DOUBLE,   -- 0.0-1.0 (fraction in treatment)
-    start_date        TIMESTAMPTZ,
-    end_date          TIMESTAMPTZ,
+    start_date        TIMESTAMP,
+    end_date          TIMESTAMP,
     status            VARCHAR   -- 'draft','running','stopped','shipped','rolled_back'
 );
 
