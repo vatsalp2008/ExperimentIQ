@@ -11,9 +11,9 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 > backend (experiment CRUD, results/health/causal/query API, live-metrics
 > WebSocket), a Kafka streaming path (KRaft broker via Docker → consumer →
 > DuckDB), **and** a React 19 + TypeScript dashboard with five panels — all
-> verified end-to-end (44 tests — 43 run + the Kafka round-trip that runs when a
-> broker is up — plus a screenshotted UI). Remaining work is stretch goals /
-> Snowflake (see
+> verified end-to-end (51 tests — 50 run + the Kafka round-trip that runs when a
+> broker is up — plus a screenshotted UI). Includes a Bayesian (Beta-Binomial)
+> stretch goal; remaining work is other stretch goals / Snowflake (see
 > [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
@@ -55,6 +55,7 @@ interface later without changing the simulator.
 | CUPED | `stats_engine/cuped.py` | Pre-experiment covariate variance reduction ([ADR-002](docs/ADR-002-cuped.md)) |
 | Sequential testing | `stats_engine/sequential.py` | O'Brien-Fleming / Pocock boundaries + mSPRT ([ADR-004](docs/ADR-004-sequential-testing.md)) |
 | Multiple testing | `stats_engine/multiple_testing.py` | Bonferroni / Holm / Benjamini-Hochberg |
+| Bayesian A/B | `stats_engine/bayesian.py` | Beta-Binomial: P(treatment>control), credible interval, expected loss ([ADR-009](docs/ADR-009-bayesian.md)) |
 | SRM detection | `stats_engine/srm.py` | Chi-square hard block on split mismatch ([ADR-007](docs/ADR-007-srm-hard-block.md)) |
 | Novelty detection | `stats_engine/novelty.py` | Weekly effect decay analysis |
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences via OLS |
@@ -126,7 +127,8 @@ make dashboard         # terminal B: Vite dev server (opens on :5173+)
 
 Panels: **Builder** (list/create experiments, lifecycle actions, power calculator),
 **Live Results** (metric deltas + CI bars, CUPED toggle, sequential bounds, BH
-correction, safe-to-ship verdict, live WebSocket replay), **Diagnostics** (SRM,
+correction, a frequentist-vs-Bayesian comparison, safe-to-ship verdict, live
+WebSocket replay), **Diagnostics** (SRM,
 novelty-decay curve, assignment balance over time), **Causal** (DiD + PSM with a
 covariate-balance chart), and **SQL Explorer** (read-only queries against DuckDB).
 
@@ -208,6 +210,7 @@ experimentiq/
 6. [DuckDB for local development](docs/ADR-006-duckdb.md)
 7. [SRM as a hard block](docs/ADR-007-srm-hard-block.md)
 8. [Phase-1 deviations from the spec](docs/ADR-008-phase1-deviations.md)
+9. [Bayesian A/B testing alongside frequentist](docs/ADR-009-bayesian.md)
 
 ---
 
@@ -219,6 +222,7 @@ experimentiq/
   Analysis to A/B Testing* (mSPRT).
 - O'Brien & Fleming (1979). *A Multiple Testing Procedure for Clinical Trials.*
 - Benjamini & Hochberg (1995). *Controlling the False Discovery Rate.*
+- Stucchio (2015). *Bayesian A/B Testing at VWO* (expected-loss decision rule).
 
 ---
 

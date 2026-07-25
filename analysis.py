@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
-from stats_engine import cuped, hypothesis, novelty, sequential, srm
+from stats_engine import bayesian, cuped, hypothesis, novelty, sequential, srm
 from stats_engine.causal import did, psm
 from stats_engine.multiple_testing import benjamini_hochberg
 
@@ -38,6 +38,7 @@ class AnalysisResult:
     obf_boundary: sequential.Boundary
     novelty: novelty.NoveltyResult | None
     corrected: dict[str, Any]
+    bayesian: bayesian.BayesianResult
 
 
 def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResult:
@@ -110,6 +111,12 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         for (name, p), rej in zip(metric_ps.items(), bh.reject)
     }
 
+    # --- Bayesian view of the conversion metric (same data) -------------------
+    bayes = bayesian.beta_binomial(
+        control_successes=int(control.converted.sum()), control_n=len(control),
+        treatment_successes=int(treatment.converted.sum()), treatment_n=len(treatment),
+    )
+
     return AnalysisResult(
         experiment_id=experiment_id,
         srm=srm_res,
@@ -124,6 +131,7 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         obf_boundary=obf,
         novelty=novelty_res,
         corrected=corrected,
+        bayesian=bayes,
     )
 
 

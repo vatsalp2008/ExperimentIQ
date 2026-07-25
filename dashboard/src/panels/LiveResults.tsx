@@ -168,6 +168,35 @@ export default function LiveResults() {
         </Card>
       </div>
 
+      <Card title="Frequentist vs Bayesian" subtitle="The same conversion data, two decision frameworks">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+              Frequentist (purchase_rate)
+            </div>
+            <div className="text-2xl font-semibold tabular">{results.purchase_rate_delta.p_value.toExponential(2)}</div>
+            <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+              p-value — "could this arise under no effect?" {results.purchase_rate_delta.significant ? "Reject H₀." : "Fail to reject."}
+            </div>
+          </div>
+          <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+              Bayesian (Beta-Binomial, conversion)
+            </div>
+            <div className="text-2xl font-semibold tabular" style={{ color: COLORS.good }}>
+              {(results.bayesian.prob_treatment_better * 100).toFixed(1)}%
+            </div>
+            <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+              P(treatment &gt; control). Expected lift {results.bayesian.expected_absolute_lift >= 0 ? "+" : ""}
+              {results.bayesian.expected_absolute_lift.toFixed(4)} (95% CrI [{results.bayesian.ci_lower.toFixed(4)}, {results.bayesian.ci_upper.toFixed(4)}]).
+            </div>
+            <div className="mt-2 text-xs tabular" style={{ color: "var(--text-muted)" }}>
+              Expected loss — ship treatment {results.bayesian.expected_loss_treatment.toExponential(2)} · ship control {results.bayesian.expected_loss_control.toExponential(2)}
+            </div>
+          </div>
+        </div>
+      </Card>
+
       {selectedId && <LiveStream experimentId={selectedId} />}
     </div>
   );

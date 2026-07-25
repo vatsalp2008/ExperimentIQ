@@ -70,6 +70,18 @@ class NoveltyOut(BaseModel):
     recommended_min_duration_days: int
 
 
+class BayesianOut(BaseModel):
+    model: str
+    prob_treatment_better: float
+    expected_control_rate: float
+    expected_treatment_rate: float
+    expected_absolute_lift: float
+    ci_lower: float
+    ci_upper: float
+    expected_loss_treatment: float
+    expected_loss_control: float
+
+
 class ResultsOut(BaseModel):
     experiment_id: str
     n_control: int
@@ -84,6 +96,7 @@ class ResultsOut(BaseModel):
     obf_nominal_boundaries: list[float]
     novelty: NoveltyOut | None
     corrected: dict
+    bayesian: BayesianOut
     safe_to_ship: bool
 
 
@@ -162,5 +175,16 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
         obf_nominal_boundaries=r.obf_boundary.nominal_p_boundaries,
         novelty=novelty,
         corrected=r.corrected,
+        bayesian=BayesianOut(
+            model=r.bayesian.model,
+            prob_treatment_better=r.bayesian.prob_treatment_better,
+            expected_control_rate=r.bayesian.expected_control_rate,
+            expected_treatment_rate=r.bayesian.expected_treatment_rate,
+            expected_absolute_lift=r.bayesian.expected_absolute_lift,
+            ci_lower=r.bayesian.ci_lower,
+            ci_upper=r.bayesian.ci_upper,
+            expected_loss_treatment=r.bayesian.expected_loss_treatment,
+            expected_loss_control=r.bayesian.expected_loss_control,
+        ),
         safe_to_ship=safe,
     )

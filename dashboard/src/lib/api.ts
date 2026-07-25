@@ -52,6 +52,18 @@ export interface Novelty {
   recommended_min_duration_days: number;
 }
 
+export interface Bayesian {
+  model: string;
+  prob_treatment_better: number;
+  expected_control_rate: number;
+  expected_treatment_rate: number;
+  expected_absolute_lift: number;
+  ci_lower: number;
+  ci_upper: number;
+  expected_loss_treatment: number;
+  expected_loss_control: number;
+}
+
 export interface Results {
   experiment_id: string;
   n_control: number;
@@ -66,6 +78,7 @@ export interface Results {
   obf_nominal_boundaries: number[];
   novelty: Novelty | null;
   corrected: Record<string, { p_value: number; reject: boolean }>;
+  bayesian: Bayesian;
   safe_to_ship: boolean;
 }
 

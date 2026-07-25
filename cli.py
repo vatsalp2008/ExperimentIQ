@@ -169,6 +169,16 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
     )
     console.print(f"[bold]Multiple testing[/] (Benjamini-Hochberg): {corrected}")
 
+    # --- Bayesian ------------------------------------------------------------
+    b = res.bayesian
+    console.print(
+        f"[bold]Bayesian[/] (Beta-Binomial, conversion): "
+        f"P(treatment > control) = [bold]{b.prob_treatment_better:.3f}[/]; "
+        f"expected lift {b.expected_absolute_lift:+.4f} "
+        f"(95% CrI [{b.ci_lower:.4f}, {b.ci_upper:.4f}]); "
+        f"expected loss if ship treatment = {b.expected_loss_treatment:.5f}"
+    )
+
     # --- Ship recommendation -------------------------------------------------
     safe = (
         not res.srm.is_srm
