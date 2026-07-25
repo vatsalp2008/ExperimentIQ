@@ -12,7 +12,8 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark causal-demo power test demo \
-        api up down kafka-seed kafka-produce kafka-consume kafka-roundtrip dashboard
+        api up down kafka-seed kafka-produce kafka-consume kafka-roundtrip \
+        dashboard dashboard-install
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -82,6 +83,9 @@ kafka-consume:  ## Drain the Kafka topic into DuckDB raw.events
 kafka-roundtrip:  ## One-shot streaming demo: seed -> produce -> consume -> verify
 	$(PY) cli.py kafka-roundtrip
 
-# --- Deferred to later phases -------------------------------------------------
-dashboard:
-	@echo "'$@' arrives in a later phase (React). See README."
+# --- React dashboard (Phase 4) -----------------------------------------------
+dashboard-install:  ## Install dashboard npm dependencies
+	cd dashboard && npm install
+
+dashboard:  ## Start the React dashboard dev server (needs `make api` running)
+	cd dashboard && npm run dev

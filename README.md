@@ -6,12 +6,15 @@ through a dbt transformation layer to a statistically rigorous readout —
 CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method ratio
 metrics, novelty detection, and causal inference (DiD + PSM).
 
-> **Status — Phases 1–3 complete.** Ships the tested analytical spine (warehouse
-> + dbt models + event simulator + statistical engine + CLI), a FastAPI backend
-> (experiment CRUD, results/health API, live-metrics WebSocket), **and** a Kafka
-> streaming path (KRaft broker via Docker → consumer → DuckDB) — all verified
-> end-to-end (40 tests green, incl. a live-broker round-trip). The React dashboard
-> is the remaining phase (see [ADR-008](docs/ADR-008-phase1-deviations.md)).
+> **Status — Phases 1–4 complete (full stack).** Ships the tested analytical
+> spine (warehouse + dbt + simulator + statistical engine + CLI), a FastAPI
+> backend (experiment CRUD, results/health/causal/query API, live-metrics
+> WebSocket), a Kafka streaming path (KRaft broker via Docker → consumer →
+> DuckDB), **and** a React 19 + TypeScript dashboard with five panels — all
+> verified end-to-end (44 tests — 43 run + the Kafka round-trip that runs when a
+> broker is up — plus a screenshotted UI). Remaining work is stretch goals /
+> Snowflake (see
+> [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
 
@@ -109,6 +112,24 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
 uses — so the API and CLI can never disagree.
 
+## Dashboard (Phase 4)
+
+A **React 19 + TypeScript** dashboard (Vite + Tailwind + Zustand + Recharts) with
+five panels, talking to the FastAPI backend. Chart colors use a CVD-validated
+palette (control = blue, treatment = orange; status colors ship with icon+label).
+
+```bash
+make api               # terminal A: backend on :8000
+make dashboard-install # once
+make dashboard         # terminal B: Vite dev server (opens on :5173+)
+```
+
+Panels: **Builder** (list/create experiments, lifecycle actions, power calculator),
+**Live Results** (metric deltas + CI bars, CUPED toggle, sequential bounds, BH
+correction, safe-to-ship verdict, live WebSocket replay), **Diagnostics** (SRM,
+novelty-decay curve, assignment balance over time), **Causal** (DiD + PSM with a
+covariate-balance chart), and **SQL Explorer** (read-only queries against DuckDB).
+
 ## Kafka streaming (Phase 3)
 
 The event transport is pluggable: the default `DuckDBSink` writes straight to the
@@ -166,7 +187,8 @@ experimentiq/
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
 ├── stats_engine/         # the statistical core (+ causal/)
 ├── api/                  # FastAPI backend: routers/, ws/, schemas, db
-├── tests/                # oracle-checked pytest suite (stats + API)
+├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
+├── tests/                # oracle-checked pytest suite (stats + API + Kafka)
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── docs/                 # ADR-001 … ADR-008

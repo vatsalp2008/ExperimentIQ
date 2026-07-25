@@ -14,10 +14,11 @@ app = FastAPI(
     "live-metrics WebSocket. Backed by the DuckDB warehouse.",
 )
 
-# The React dashboard (Phase 4) runs on a different origin in dev.
+# The React dashboard (Phase 4) runs on a different origin in dev. Vite may pick
+# any free port (5173, 5174, …), so allow any localhost origin in dev.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

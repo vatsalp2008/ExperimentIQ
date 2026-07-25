@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Validated data-viz palette (dataviz skill reference instance, light mode).
+   Series 1 = control (blue), series 2 = treatment (orange) — a documented
+   CVD-safe adjacent pair. Status colors ship with icon+label, never color alone. */
+:root {
+  --surface-1: #fcfcfb;   /* chart / card surface */
+  --page-plane: #f9f9f7;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --gridline: #e1e0d9;
+  --baseline: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.10);
+
+  --control: #2a78d6;     /* categorical slot 1 (blue) */
+  --treatment: #eb6834;   /* categorical slot 2 (orange) */
+
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --success-text: #006300;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page-plane);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

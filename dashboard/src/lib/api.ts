@@ -1,0 +1,148 @@
+// Typed client for the ExperimentIQ FastAPI backend.
+export const API_BASE =
+  import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
+export const WS_BASE = API_BASE.replace(/^http/, "ws");
+
+export interface Experiment {
+  experiment_id: string;
+  name: string;
+  hypothesis?: string | null;
+  primary_metric?: string | null;
+  guardrail_metrics: string[];
+  traffic_split: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  status: string;
+}
+
+export interface TestResult {
+  method: string;
+  statistic: number;
+  p_value: number;
+  estimate: number;
+  ci_lower: number;
+  ci_upper: number;
+  effect_size: number;
+  significant: boolean;
+}
+
+export interface SRM {
+  is_srm: boolean;
+  chi2_stat: number;
+  p_value: number;
+  observed_split: number;
+  expected_split: number;
+  control_n: number;
+  treatment_n: number;
+}
+
+export interface Cuped {
+  theta: number;
+  correlation: number;
+  variance_reduction_pct: number;
+}
+
+export interface Novelty {
+  metric: string;
+  effect_by_week: number[];
+  early_effect: number;
+  stabilised_effect: number;
+  is_novelty_present: boolean;
+  decay_ratio: number;
+  recommended_min_duration_days: number;
+}
+
+export interface Results {
+  experiment_id: string;
+  n_control: number;
+  n_treatment: number;
+  srm: SRM;
+  revenue_welch: TestResult;
+  revenue_cuped_welch: TestResult;
+  cuped: Cuped;
+  purchase_rate_delta: TestResult;
+  ctr_delta: TestResult;
+  always_valid_p: number;
+  obf_nominal_boundaries: number[];
+  novelty: Novelty | null;
+  corrected: Record<string, { p_value: number; reject: boolean }>;
+  safe_to_ship: boolean;
+}
+
+export interface TimeseriesPoint {
+  variant: string;
+  event_date: string;
+  active_users: number;
+  mean_revenue: number | null;
+  conversion_rate: number | null;
+  ctr: number | null;
+}
+
+export interface Causal {
+  did: { att: number; ci_lower: number; ci_upper: number; p_value: number; n: number };
+  psm: {
+    true_effect: number;
+    naive_estimate: number;
+    att: number;
+    att_std_err: number;
+    n_treated: number;
+    smd_before: Record<string, number>;
+    smd_after: Record<string, number>;
+  };
+}
+
+export interface Power {
+  baseline_rate: number;
+  mde: number;
+  alpha: number;
+  power: number;
+  n_per_variant: number;
+  total_n: number;
+  estimated_days_to_significance: number | null;
+}
+
+export interface QueryResult {
+  columns: string[];
+  rows: unknown[][];
+  row_count: number;
+  truncated: boolean;
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => req<{ status: string; warehouse_ready: boolean }>("/health"),
+  listExperiments: () => req<Experiment[]>("/experiments"),
+  getExperiment: (id: string) => req<Experiment>(`/experiments/${id}`),
+  createExperiment: (body: Partial<Experiment>) =>
+    req<Experiment>("/experiments", { method: "POST", body: JSON.stringify(body) }),
+  transition: (id: string, action: "start" | "stop" | "archive") =>
+    req<Experiment>(`/experiments/${id}/${action}`, { method: "POST" }),
+  results: (id: string) => req<Results>(`/results/${id}`),
+  timeseries: (id: string) => req<TimeseriesPoint[]>(`/experiments/${id}/timeseries`),
+  causal: (id: string) => req<Causal>(`/causal/${id}`),
+  power: (p: { baseline_rate: number; mde: number; alpha: number; power: number; daily_traffic_per_variant: number }) =>
+    req<Power>(
+      `/meta/power?` +
+        new URLSearchParams(
+          Object.entries(p).map(([k, v]) => [k, String(v)]),
+        ).toString(),
+    ),
+  query: (sql: string) =>
+    req<QueryResult>("/query", { method: "POST", body: JSON.stringify({ sql }) }),
+};
