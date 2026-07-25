@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from api.db import read_conn, write_conn
-from api.schemas import ExperimentCreate, ExperimentOut
+from api.db import marts_exist, read_conn, write_conn
+from api.schemas import ExperimentCreate, ExperimentOut, TimeseriesPoint
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
 
@@ -66,6 +66,27 @@ def create_experiment(payload: ExperimentCreate):
             ],
         )
     return get_experiment(payload.experiment_id)
+
+
+@router.get("/{experiment_id}/timeseries", response_model=list[TimeseriesPoint])
+def get_timeseries(experiment_id: str):
+    """Daily metric values per variant (for novelty + balance-over-time charts)."""
+    if not marts_exist():
+        raise HTTPException(status_code=503, detail="warehouse not built")
+    with read_conn() as con:
+        rows = con.execute(
+            "select variant, cast(event_date as varchar), active_users, "
+            "mean_revenue, conversion_rate, ctr "
+            "from metric_timeseries where experiment_id = ? order by event_date, variant",
+            [experiment_id],
+        ).fetchall()
+    return [
+        TimeseriesPoint(
+            variant=r[0], event_date=r[1], active_users=r[2],
+            mean_revenue=r[3], conversion_rate=r[4], ctr=r[5],
+        )
+        for r in rows
+    ]
 
 
 _TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "shipped"}

@@ -11,7 +11,6 @@ from __future__ import annotations
 import time
 
 import duckdb
-import numpy as np
 import pandas as pd
 import typer
 from rich.console import Console
@@ -29,7 +28,6 @@ from simulator.ecommerce_simulator import (
 from simulator.sink import DuckDBSink, KafkaSink
 from simulator.user_profiles import generate_covariates, generate_users
 from stats_engine import power as power_mod
-from stats_engine.causal import did, psm
 
 app = typer.Typer(add_completion=False, help="ExperimentIQ CLI")
 console = Console()
@@ -235,69 +233,28 @@ def sql_benchmark(experiment_id: str = DEMO_EXPERIMENT_ID, runs: int = 5):
 @app.command("causal-demo")
 def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
     """Difference-in-Differences and Propensity Score Matching on the warehouse."""
-    con = duckdb.connect(str(DUCKDB_PATH), read_only=True)
-    m = con.execute(
-        "select * from experiment_metrics where experiment_id = ?", [experiment_id]
-    ).df()
-    con.close()
-
-    # --- DiD: pre-period = pre_exp_revenue, post-period = experiment revenue -
-    # Assignment is random, so the control arm's pre->post change captures the
-    # time/window trend; the DiD interaction isolates the treatment effect.
-    long = pd.concat(
-        [
-            pd.DataFrame({
-                "y": m.pre_exp_revenue, "treated": (m.variant == "treatment").astype(int),
-                "post": 0,
-            }),
-            pd.DataFrame({
-                "y": m.revenue, "treated": (m.variant == "treatment").astype(int),
-                "post": 1,
-            }),
-        ],
-        ignore_index=True,
-    )
-    did_res = did.difference_in_differences(long, outcome="y")
+    res = analysis.run_causal_demo(experiment_id)
+    d = res.did
     console.print(
         Panel(
-            f"ATT = [bold]{did_res.att:+.3f}[/] "
-            f"(95% CI [{did_res.ci_lower:.3f}, {did_res.ci_upper:.3f}], "
-            f"p={did_res.p_value:.4g})\n"
+            f"ATT = [bold]{d['att']:+.3f}[/] "
+            f"(95% CI [{d['ci_lower']:.3f}, {d['ci_upper']:.3f}], p={d['p_value']:.4g})\n"
             "[dim]pre=pre-experiment revenue, post=in-experiment revenue; "
             "treated=treatment arm.[/]",
             title="Difference-in-Differences",
             border_style="cyan",
         )
     )
-
-    # --- PSM: synthetic observational scenario with a KNOWN effect. ----------
-    # PSM is pointless on a clean RCT (nothing to correct), and this simulator's
-    # treatment effect is heterogeneous, so the RCT arms don't yield a clean ATT
-    # ground truth. Instead we demonstrate PSM on a labelled synthetic
-    # observational scenario: two pre-treatment covariates drive BOTH self-
-    # selection into the feature and the outcome (confounding), and the feature
-    # adds a KNOWN constant +8. The naive comparison is biased; PSM matches on the
-    # covariates and recovers the true effect while improving covariate balance.
-    rng = np.random.default_rng(0)
-    n = 5000
-    x1, x2 = rng.normal(0, 1, n), rng.normal(0, 1, n)
-    treated = (rng.random(n) < 1 / (1 + np.exp(-(0.8 * x1 + 0.5 * x2)))).astype(int)
-    true_effect = 8.0
-    y = 2.0 * x1 + 1.0 * x2 + true_effect * treated + rng.normal(0, 3, n)
-    obs = pd.DataFrame({"treated": treated, "x1": x1, "x2": x2, "y": y})
-
-    naive = y[treated == 1].mean() - y[treated == 0].mean()
-    psm_res = psm.propensity_score_matching(obs, "treated", ["x1", "x2"], "y")
+    p = res.psm
     balance = ", ".join(
-        f"{k}: {psm_res.smd_before[k]:.2f}→{psm_res.smd_after[k]:.2f}"
-        for k in psm_res.smd_before
+        f"{k}: {p['smd_before'][k]:.2f}→{p['smd_after'][k]:.2f}" for k in p["smd_before"]
     )
     console.print(
         Panel(
-            f"True effect (injected) = [bold]+{true_effect:.1f}[/]\n"
-            f"Naive (confounded) estimate = [bold]{naive:+.2f}[/]  ← biased upward\n"
-            f"PSM ATT = [bold]{psm_res.att:+.2f}[/] (SE {psm_res.att_std_err:.2f}), "
-            f"matched on {psm_res.n_treated:,} treated units\n"
+            f"True effect (injected) = [bold]+{p['true_effect']:.1f}[/]\n"
+            f"Naive (confounded) estimate = [bold]{p['naive_estimate']:+.2f}[/]  ← biased upward\n"
+            f"PSM ATT = [bold]{p['att']:+.2f}[/] (SE {p['att_std_err']:.2f}), "
+            f"matched on {p['n_treated']:,} treated units\n"
             f"Covariate balance (SMD before→after): {balance}\n"
             "[dim]Labelled synthetic observational scenario: adoption and outcome "
             "share two confounders and the feature adds a fixed +8. The naive "

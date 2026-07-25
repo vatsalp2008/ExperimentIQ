@@ -6,14 +6,16 @@ layer can reuse it unchanged.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 from stats_engine import cuped, hypothesis, novelty, sequential, srm
+from stats_engine.causal import did, psm
 from stats_engine.multiple_testing import benjamini_hochberg
 
 
@@ -122,4 +124,61 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         obf_boundary=obf,
         novelty=novelty_res,
         corrected=corrected,
+    )
+
+
+@dataclass
+class CausalDemoResult:
+    did: dict[str, Any]
+    psm: dict[str, Any]
+
+
+def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult:
+    """DiD on the real warehouse (pre vs. in-experiment revenue) + a labelled
+    synthetic PSM scenario. Shared by the CLI and the API so they never diverge.
+    """
+    con = get_connection()
+    try:
+        m = con.execute(
+            "select * from experiment_metrics where experiment_id = ?",
+            [experiment_id],
+        ).df()
+    finally:
+        con.close()
+    if m.empty:
+        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+
+    # --- DiD: pre-period = pre_exp_revenue, post = in-experiment revenue. -----
+    treated = (m.variant == "treatment").astype(int)
+    long = pd.concat(
+        [
+            pd.DataFrame({"y": m.pre_exp_revenue, "treated": treated, "post": 0}),
+            pd.DataFrame({"y": m.revenue, "treated": treated, "post": 1}),
+        ],
+        ignore_index=True,
+    )
+    did_res = did.difference_in_differences(long, outcome="y")
+
+    # --- PSM: labelled synthetic observational scenario, known +8 effect. -----
+    rng = np.random.default_rng(0)
+    n = 5000
+    x1, x2 = rng.normal(0, 1, n), rng.normal(0, 1, n)
+    t = (rng.random(n) < 1 / (1 + np.exp(-(0.8 * x1 + 0.5 * x2)))).astype(int)
+    true_effect = 8.0
+    y = 2.0 * x1 + 1.0 * x2 + true_effect * t + rng.normal(0, 3, n)
+    obs = pd.DataFrame({"treated": t, "x1": x1, "x2": x2, "y": y})
+    naive = float(y[t == 1].mean() - y[t == 0].mean())
+    psm_res = psm.propensity_score_matching(obs, "treated", ["x1", "x2"], "y")
+
+    return CausalDemoResult(
+        did={
+            "att": did_res.att, "ci_lower": did_res.ci_lower,
+            "ci_upper": did_res.ci_upper, "p_value": did_res.p_value, "n": did_res.n,
+        },
+        psm={
+            "true_effect": true_effect, "naive_estimate": naive,
+            "att": psm_res.att, "att_std_err": psm_res.att_std_err,
+            "n_treated": psm_res.n_treated,
+            "smd_before": psm_res.smd_before, "smd_after": psm_res.smd_after,
+        },
     )

@@ -87,6 +87,37 @@ class ResultsOut(BaseModel):
     safe_to_ship: bool
 
 
+class PowerOut(BaseModel):
+    baseline_rate: float
+    mde: float
+    alpha: float
+    power: float
+    n_per_variant: int
+    total_n: int
+    estimated_days_to_significance: float | None = None
+
+
+class TimeseriesPoint(BaseModel):
+    variant: str
+    event_date: str
+    active_users: int
+    mean_revenue: float | None = None
+    conversion_rate: float | None = None
+    ctr: float | None = None
+
+
+class CausalOut(BaseModel):
+    did: dict
+    psm: dict
+
+
+class QueryResult(BaseModel):
+    columns: list[str]
+    rows: list[list]
+    row_count: int
+    truncated: bool
+
+
 def _test_out(t) -> TestResultOut:
     return TestResultOut(
         method=t.method, statistic=t.statistic, p_value=t.p_value,

@@ -117,6 +117,45 @@ def test_srm_health(client):
     assert r.json()["is_srm"] is False
 
 
+def test_power_endpoint(client):
+    r = client.get("/meta/power", params={"baseline_rate": 0.05, "mde": 0.01})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["n_per_variant"] > 0
+    assert body["total_n"] == 2 * body["n_per_variant"]
+    # Invalid input -> 422.
+    assert client.get("/meta/power", params={"baseline_rate": 1.5, "mde": 0.01}).status_code == 422
+
+
+def test_timeseries_endpoint(client):
+    r = client.get("/experiments/exp_001/timeseries")
+    assert r.status_code == 200
+    pts = r.json()
+    assert len(pts) > 0
+    assert {p["variant"] for p in pts} <= {"control", "treatment"}
+
+
+def test_causal_endpoint(client):
+    r = client.get("/causal/exp_001")
+    assert r.status_code == 200
+    body = r.json()
+    assert "att" in body["did"]
+    # PSM recovers the injected +8 effect (naive is biased high).
+    assert abs(body["psm"]["att"] - 8.0) < 1.0
+    assert body["psm"]["naive_estimate"] > body["psm"]["att"]
+
+
+def test_query_endpoint(client):
+    r = client.post("/query", json={"sql": "select variant, count(*) n from experiment_metrics group by 1 order by 1"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["columns"] == ["variant", "n"]
+    assert body["row_count"] == 2
+    # Non-read-only statements are rejected.
+    assert client.post("/query", json={"sql": "drop table experiment_metrics"}).status_code == 422
+    assert client.post("/query", json={"sql": "select 1; select 2"}).status_code == 422
+
+
 def test_live_metrics_ws(client):
     with client.websocket_connect("/ws/experiments/exp_001/live?delay_ms=0") as ws:
         first = ws.receive_json()

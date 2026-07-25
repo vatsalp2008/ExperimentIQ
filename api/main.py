@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.routers import experiments, health, results
+from api.routers import analytics, experiments, health, results
 from api.ws import live_metrics
 
 app = FastAPI(
@@ -26,6 +26,7 @@ app.add_middleware(
 app.include_router(experiments.router)
 app.include_router(results.router)
 app.include_router(health.router)
+app.include_router(analytics.router)
 app.include_router(live_metrics.router)
 
 
