@@ -122,6 +122,7 @@ class TimeseriesPoint(BaseModel):
 class CausalOut(BaseModel):
     did: dict
     psm: dict
+    synthetic_control: dict
 
 
 class QueryResult(BaseModel):

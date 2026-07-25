@@ -15,7 +15,7 @@ import pandas as pd
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 from stats_engine import bayesian, cuped, hypothesis, novelty, sequential, srm
-from stats_engine.causal import did, psm
+from stats_engine.causal import did, psm, synthetic_control
 from stats_engine.multiple_testing import benjamini_hochberg
 
 
@@ -139,6 +139,38 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
 class CausalDemoResult:
     did: dict[str, Any]
     psm: dict[str, Any]
+    synthetic_control: dict[str, Any]
+
+
+def _synthetic_control_demo() -> dict[str, Any]:
+    """Labelled scenario: one treated market vs. donor markets over 24 weeks,
+    with a known intervention effect at week 16. Shows SC building a bespoke
+    control whose pre-period tracks the treated market, then measuring the gap."""
+    rng = np.random.default_rng(7)
+    T, start, n_donors = 24, 16, 6
+    weeks = np.arange(T)
+    seasonal = 3.0 * np.sin(2 * np.pi * weeks / 6)
+    donors = np.column_stack([
+        np.cumsum(rng.normal(rng.uniform(-0.1, 0.3), 1.0, T)) + 60 + seasonal
+        for _ in range(n_donors)
+    ])
+    # Treated market is mostly donors 0 and 4.
+    w_true = np.zeros(n_donors); w_true[0] = 0.55; w_true[4] = 0.45
+    treated = donors @ w_true + rng.normal(0, 0.4, T)
+    true_effect = 7.0
+    treated[start:] += true_effect
+
+    res = synthetic_control.fit(treated, donors, treatment_start=start)
+    return {
+        "weeks": weeks.tolist(),
+        "treated": res.treated,
+        "synthetic": res.synthetic,
+        "treatment_start": res.treatment_start,
+        "att": res.att,
+        "pre_rmse": res.pre_rmse,
+        "true_effect": true_effect,
+        "weights": res.weights,
+    }
 
 
 def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult:
@@ -189,4 +221,5 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
             "n_treated": psm_res.n_treated,
             "smd_before": psm_res.smd_before, "smd_after": psm_res.smd_after,
         },
+        synthetic_control=_synthetic_control_demo(),
     )

@@ -102,6 +102,16 @@ export interface Causal {
     smd_before: Record<string, number>;
     smd_after: Record<string, number>;
   };
+  synthetic_control: {
+    weeks: number[];
+    treated: number[];
+    synthetic: number[];
+    treatment_start: number;
+    att: number;
+    pre_rmse: number;
+    true_effect: number;
+    weights: number[];
+  };
 }
 
 export interface Power {

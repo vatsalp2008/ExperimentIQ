@@ -107,6 +107,8 @@ def test_results(client):
     assert body["revenue_welch"]["estimate"] > 0
     assert body["cuped"]["variance_reduction_pct"] > 0
     assert len(body["obf_nominal_boundaries"]) == 5
+    # Bayesian view agrees treatment is better on the conversion metric.
+    assert body["bayesian"]["prob_treatment_better"] > 0.5
 
     assert client.get("/results/nope").status_code == 404
 
@@ -143,6 +145,11 @@ def test_causal_endpoint(client):
     # PSM recovers the injected +8 effect (naive is biased high).
     assert abs(body["psm"]["att"] - 8.0) < 1.0
     assert body["psm"]["naive_estimate"] > body["psm"]["att"]
+    # Synthetic control recovers its injected +7 effect with a good pre-period fit.
+    sc = body["synthetic_control"]
+    assert abs(sc["att"] - sc["true_effect"]) < 1.5
+    assert sc["pre_rmse"] < 2.0
+    assert len(sc["treated"]) == len(sc["synthetic"]) == len(sc["weeks"])
 
 
 def test_query_endpoint(client):
