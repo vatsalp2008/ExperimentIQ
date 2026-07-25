@@ -125,6 +125,11 @@ class CausalOut(BaseModel):
     synthetic_control: dict
 
 
+class InterferenceOut(BaseModel):
+    cluster: dict
+    spillover: dict
+
+
 class QueryResult(BaseModel):
     columns: list[str]
     rows: list[list]

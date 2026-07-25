@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 import analysis
 from api.db import marts_exist, read_conn
-from api.schemas import CausalOut, PowerOut, QueryResult
+from api.schemas import CausalOut, InterferenceOut, PowerOut, QueryResult
 from stats_engine import power as power_mod
 
 router = APIRouter(tags=["analytics"])
@@ -47,6 +47,13 @@ def causal(experiment_id: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return CausalOut(did=res.did, psm=res.psm, synthetic_control=res.synthetic_control)
+
+
+@router.get("/interference", response_model=InterferenceOut)
+def interference():
+    """Cluster-randomization + spillover demonstration (labelled scenarios)."""
+    res = analysis.run_interference_demo()
+    return InterferenceOut(cluster=res.cluster, spillover=res.spillover)
 
 
 class QueryRequest(BaseModel):

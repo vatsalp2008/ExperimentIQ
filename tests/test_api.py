@@ -152,6 +152,19 @@ def test_causal_endpoint(client):
     assert len(sc["treated"]) == len(sc["synthetic"]) == len(sc["weeks"])
 
 
+def test_interference_endpoint(client):
+    r = client.get("/interference")
+    assert r.status_code == 200
+    body = r.json()
+    # Cluster scenario: naive test rejects, cluster test does not; clustering present.
+    assert body["cluster"]["naive_p_value"] < 0.05
+    assert body["cluster"]["cluster_p_value"] > 0.05
+    assert body["cluster"]["design_effect"] > 1
+    # Spillover detected with points for plotting.
+    assert body["spillover"]["is_present"] is True
+    assert len(body["spillover"]["points"]) > 0
+
+
 def test_query_endpoint(client):
     r = client.post("/query", json={"sql": "select variant, count(*) n from experiment_metrics group by 1 order by 1"})
     assert r.status_code == 200

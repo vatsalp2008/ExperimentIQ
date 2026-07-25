@@ -4,6 +4,7 @@ import ExperimentBuilder from "./panels/ExperimentBuilder";
 import LiveResults from "./panels/LiveResults";
 import Diagnostics from "./panels/Diagnostics";
 import CausalInference from "./panels/CausalInference";
+import InterferencePanel from "./panels/Interference";
 import SQLExplorer from "./panels/SQLExplorer";
 import { COLORS } from "./lib/theme";
 
@@ -12,6 +13,7 @@ const TABS = [
   { id: "results", label: "Live Results", el: <LiveResults /> },
   { id: "diagnostics", label: "Diagnostics", el: <Diagnostics /> },
   { id: "causal", label: "Causal", el: <CausalInference /> },
+  { id: "interference", label: "Interference", el: <InterferencePanel /> },
   { id: "sql", label: "SQL Explorer", el: <SQLExplorer /> },
 ] as const;
 

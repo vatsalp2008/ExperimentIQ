@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
-from stats_engine import bayesian, cuped, hypothesis, novelty, sequential, srm
+from stats_engine import bayesian, cuped, hypothesis, interference, novelty, sequential, srm
 from stats_engine.causal import did, psm, synthetic_control
 from stats_engine.multiple_testing import benjamini_hochberg
 
@@ -171,6 +171,70 @@ def _synthetic_control_demo() -> dict[str, Any]:
         "true_effect": true_effect,
         "weights": res.weights,
     }
+
+
+@dataclass
+class InterferenceDemoResult:
+    cluster: dict[str, Any]
+    spillover: dict[str, Any]
+
+
+def run_interference_demo() -> InterferenceDemoResult:
+    """Two labelled scenarios: (1) cluster-randomized data with a NULL effect,
+    showing an instance where the naive individual-level test falsely rejects but
+    the correct cluster-level test does not; (2) spillover from treated peers
+    contaminating control users."""
+    # (1) Cluster randomization under the null. Scan seeds for an illustrative
+    # instance of the naive test's inflated false-positive behaviour.
+    def make(seed: int, effect: float = 0.0, k: int = 40, m: int = 40):
+        rng = np.random.default_rng(seed)
+        cids = np.repeat(np.arange(k), m)
+        variants = np.where(np.repeat(np.arange(k) % 2 == 0, m), "treatment", "control")
+        u = rng.normal(0, 1.0, k)
+        y = u[cids] + rng.normal(0, 1.0, k * m)
+        y += np.where(variants == "treatment", effect, 0.0)
+        return y, cids, variants
+
+    chosen = None
+    for seed in range(300):
+        y, cids, variants = make(seed)
+        res = interference.cluster_robust_ttest(y, cids, variants)
+        if res.naive_p_value < 0.05 and res.cluster_p_value > 0.05:
+            chosen = res
+            break
+    if chosen is None:  # fallback: just use seed 0
+        y, cids, variants = make(0)
+        chosen = interference.cluster_robust_ttest(y, cids, variants)
+
+    cluster = {
+        "naive_p_value": chosen.naive_p_value,
+        "cluster_p_value": chosen.cluster_p_value,
+        "icc": chosen.icc,
+        "design_effect": chosen.design_effect,
+        "n_clusters": chosen.n_clusters,
+        "n_units": chosen.n_units,
+        "true_effect": 0.0,
+    }
+
+    # (2) Spillover: control outcome rises with the fraction of treated peers.
+    rng = np.random.default_rng(11)
+    n = 1500
+    exposure = rng.uniform(0, 1, n)
+    slope_true = 1.5
+    outcome = 5 + slope_true * exposure + rng.normal(0, 1, n)
+    sp = interference.detect_spillover(outcome, exposure)
+    intercept = float(outcome.mean() - sp.slope * exposure.mean())
+    idx = rng.choice(n, 120, replace=False)
+    spillover = {
+        "slope": sp.slope,
+        "intercept": intercept,
+        "p_value": sp.p_value,
+        "is_present": sp.is_present,
+        "correlation": sp.correlation,
+        "true_slope": slope_true,
+        "points": [{"exposure": float(exposure[i]), "outcome": float(outcome[i])} for i in idx],
+    }
+    return InterferenceDemoResult(cluster=cluster, spillover=spillover)
 
 
 def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult:

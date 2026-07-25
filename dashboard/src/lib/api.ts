@@ -114,6 +114,27 @@ export interface Causal {
   };
 }
 
+export interface Interference {
+  cluster: {
+    naive_p_value: number;
+    cluster_p_value: number;
+    icc: number;
+    design_effect: number;
+    n_clusters: number;
+    n_units: number;
+    true_effect: number;
+  };
+  spillover: {
+    slope: number;
+    intercept: number;
+    p_value: number;
+    is_present: boolean;
+    correlation: number;
+    true_slope: number;
+    points: { exposure: number; outcome: number }[];
+  };
+}
+
 export interface Power {
   baseline_rate: number;
   mde: number;
@@ -159,6 +180,7 @@ export const api = {
   results: (id: string) => req<Results>(`/results/${id}`),
   timeseries: (id: string) => req<TimeseriesPoint[]>(`/experiments/${id}/timeseries`),
   causal: (id: string) => req<Causal>(`/causal/${id}`),
+  interference: () => req<Interference>("/interference"),
   power: (p: { baseline_rate: number; mde: number; alpha: number; power: number; daily_traffic_per_variant: number }) =>
     req<Power>(
       `/meta/power?` +

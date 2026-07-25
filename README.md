@@ -10,11 +10,11 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 > spine (warehouse + dbt + simulator + statistical engine + CLI), a FastAPI
 > backend (experiment CRUD, results/health/causal/query API, live-metrics
 > WebSocket), a Kafka streaming path (KRaft broker via Docker → consumer →
-> DuckDB), **and** a React 19 + TypeScript dashboard with five panels — all
-> verified end-to-end (53 tests — 52 run + the Kafka round-trip that runs when a
-> broker is up — plus a screenshotted UI). Includes Bayesian (Beta-Binomial) and
-> Synthetic-Control stretch goals; remaining work is other stretch goals /
-> Snowflake (see
+> DuckDB), **and** a React 19 + TypeScript dashboard with six panels — all
+> verified end-to-end (60 tests — 59 run + the Kafka round-trip that runs when a
+> broker is up — plus a screenshotted UI). Includes Bayesian, Synthetic-Control,
+> and interference/cluster-randomization stretch goals; remaining work is other
+> stretch goals / Snowflake (see
 > [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
@@ -62,9 +62,11 @@ interface later without changing the simulator.
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences via OLS |
 | Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
 | Causal: Synthetic Control | `stats_engine/causal/synthetic_control.py` | Donor-weighted control for one treated unit ([ADR-010](docs/ADR-010-synthetic-control.md)) |
+| Interference | `stats_engine/interference.py` | Cluster randomization + design effect + spillover detection ([ADR-011](docs/ADR-011-interference.md)) |
 
 Every method with a trusted reference is validated against it (scipy /
-statsmodels) in `tests/` — **31 tests, all green**.
+statsmodels) in `tests/` — **60 tests, all green** (Kafka round-trip skips
+without a broker).
 
 ---
 
@@ -118,7 +120,7 @@ uses — so the API and CLI can never disagree.
 ## Dashboard (Phase 4)
 
 A **React 19 + TypeScript** dashboard (Vite + Tailwind + Zustand + Recharts) with
-five panels, talking to the FastAPI backend. Chart colors use a CVD-validated
+six panels, talking to the FastAPI backend. Chart colors use a CVD-validated
 palette (control = blue, treatment = orange; status colors ship with icon+label).
 
 ```bash
@@ -133,7 +135,8 @@ correction, a frequentist-vs-Bayesian comparison, safe-to-ship verdict, live
 WebSocket replay), **Diagnostics** (SRM,
 novelty-decay curve, assignment balance over time), **Causal** (DiD, PSM with a
 covariate-balance chart, and Synthetic Control with a treated-vs-synthetic
-trajectory), and **SQL Explorer** (read-only queries against DuckDB).
+trajectory), **Interference** (cluster-randomization design effect + spillover
+scatter), and **SQL Explorer** (read-only queries against DuckDB).
 
 ## Kafka streaming (Phase 3)
 
@@ -215,6 +218,7 @@ experimentiq/
 8. [Phase-1 deviations from the spec](docs/ADR-008-phase1-deviations.md)
 9. [Bayesian A/B testing alongside frequentist](docs/ADR-009-bayesian.md)
 10. [Synthetic Control alongside DiD](docs/ADR-010-synthetic-control.md)
+11. [Interference: cluster randomization + spillover](docs/ADR-011-interference.md)
 
 ---
 
