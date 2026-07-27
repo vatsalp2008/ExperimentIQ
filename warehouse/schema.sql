@@ -56,3 +56,19 @@ CREATE TABLE IF NOT EXISTS raw.user_covariates (
     country           VARCHAR,
     device_type       VARCHAR
 );
+
+-- Append-only version history of experiment definitions (config governance).
+-- raw.experiments holds the CURRENT config; this table keeps every published
+-- version so downstream teams can see how an experiment's definition evolved.
+CREATE TABLE IF NOT EXISTS raw.experiment_versions (
+    experiment_id     VARCHAR,
+    version           INTEGER,
+    name              VARCHAR,
+    hypothesis        VARCHAR,
+    primary_metric    VARCHAR,
+    guardrail_metrics VARCHAR[],
+    traffic_split     DOUBLE,
+    status            VARCHAR,
+    config_hash       VARCHAR,     -- md5 of the config; unchanged config = same hash
+    created_at        TIMESTAMP
+);

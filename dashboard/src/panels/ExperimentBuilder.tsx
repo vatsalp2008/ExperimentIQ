@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { api, type Power } from "../lib/api";
+import { useEffect, useState } from "react";
+import { api, type AssignmentLookup, type Power, type RegistryExperiment } from "../lib/api";
 import { useStore } from "../lib/store";
-import { Badge, Card } from "../components/ui";
-import { COLORS } from "../lib/theme";
+import { Badge, Card, Empty } from "../components/ui";
+import { COLORS, variantColor } from "../lib/theme";
 
 const STATUS_COLOR: Record<string, string> = {
   running: COLORS.good,
@@ -14,6 +14,14 @@ const STATUS_COLOR: Record<string, string> = {
 
 function ExperimentList() {
   const { experiments, selectedId, select, refreshExperiments } = useStore();
+  const [versions, setVersions] = useState<Record<string, number>>({});
+
+  const loadVersions = () =>
+    api.registry()
+      .then((r: RegistryExperiment[]) =>
+        setVersions(Object.fromEntries(r.map((e) => [e.experiment_id, e.version]))))
+      .catch(() => {});
+  useEffect(() => { loadVersions(); }, [experiments.length]);
 
   async function act(id: string, action: "start" | "stop" | "archive") {
     await api.transition(id, action);
@@ -42,6 +50,12 @@ function ExperimentList() {
                 {e.name}
               </button>
               <Badge color={STATUS_COLOR[e.status] ?? COLORS.muted}>{e.status}</Badge>
+              {versions[e.experiment_id] && (
+                <span className="rounded border px-1.5 text-xs tabular"
+                  style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+                  v{versions[e.experiment_id]}
+                </span>
+              )}
               <span className="ml-auto text-xs tabular" style={{ color: "var(--text-muted)" }}>
                 {Math.round(e.traffic_split * 100)}% treat
               </span>
@@ -165,10 +179,65 @@ function PowerCalculator() {
   );
 }
 
+function AssignmentLookup() {
+  const [userId, setUserId] = useState("user_0000042");
+  const [rows, setRows] = useState<AssignmentLookup[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function lookup() {
+    setErr(null);
+    try {
+      const res = await api.userAssignments(userId.trim());
+      setRows(res.assignments);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  return (
+    <Card title="Assignment lookup" subtitle="Which variant is a user in? Computed by consistent hashing — no stored table">
+      <div className="flex gap-2">
+        <input value={userId} onChange={(e) => setUserId(e.target.value)}
+          placeholder="user_id"
+          className="w-full rounded-md border px-3 py-1.5 text-sm"
+          style={{ borderColor: "var(--border)", background: "var(--surface-1)" }} />
+        <button onClick={lookup} className="rounded-md px-3 py-1.5 text-sm font-medium text-white"
+          style={{ background: COLORS.control }}>Look up</button>
+      </div>
+      {err && <p className="mt-2 text-xs" style={{ color: COLORS.critical }}>{err}</p>}
+      {rows && (rows.length === 0 ? (
+        <div className="mt-3"><Empty>No running experiments.</Empty></div>
+      ) : (
+        <table className="mt-3 w-full border-collapse text-sm">
+          <thead>
+            <tr className="text-left text-xs" style={{ color: "var(--text-muted)" }}>
+              <th className="pb-1 font-normal">Experiment</th>
+              <th className="pb-1 font-normal">Variant</th>
+              <th className="pb-1 text-right font-normal">Bucket</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.experiment_id}>
+                <td className="py-1" style={{ color: "var(--text-primary)" }}>{a.experiment_id}</td>
+                <td className="py-1"><Badge color={variantColor(a.variant)}>{a.variant}</Badge></td>
+                <td className="py-1 text-right tabular" style={{ color: "var(--text-secondary)" }}>{a.bucket.toFixed(4)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </Card>
+  );
+}
+
 export default function ExperimentBuilder() {
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <ExperimentList />
+      <div className="flex flex-col gap-5">
+        <ExperimentList />
+        <AssignmentLookup />
+      </div>
       <div className="flex flex-col gap-5">
         <CreateForm />
         <PowerCalculator />

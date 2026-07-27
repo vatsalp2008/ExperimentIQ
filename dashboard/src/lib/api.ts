@@ -135,6 +135,24 @@ export interface Interference {
   };
 }
 
+export interface AssignmentLookup {
+  experiment_id: string;
+  user_id: string;
+  variant: string;
+  bucket: number;
+  traffic_split: number;
+  eligible: boolean;
+}
+
+export interface RegistryExperiment {
+  experiment_id: string;
+  version: number;
+  name: string;
+  status: string;
+  traffic_split: number;
+  config_hash: string;
+}
+
 export interface Power {
   baseline_rate: number;
   mde: number;
@@ -190,4 +208,7 @@ export const api = {
     ),
   query: (sql: string) =>
     req<QueryResult>("/query", { method: "POST", body: JSON.stringify({ sql }) }),
+  registry: () => req<RegistryExperiment[]>("/registry/experiments"),
+  userAssignments: (userId: string) =>
+    req<{ user_id: string; assignments: AssignmentLookup[] }>(`/users/${userId}/assignments`),
 };

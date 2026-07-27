@@ -20,7 +20,8 @@ def warehouse():
     if not marts_exist():
         # Seed a small dataset...
         from simulator.ecommerce_simulator import (
-            SimConfig, build_assignments, build_experiment_row, generate_events,
+            SimConfig, build_assignments, build_experiment_row,
+            build_experiment_version_row, generate_events,
         )
         from simulator.sink import DuckDBSink
         from simulator.user_profiles import generate_covariates, generate_users
@@ -29,6 +30,7 @@ def warehouse():
         users = generate_users(cfg.n_users)
         sink = DuckDBSink(reset=True)
         sink.write("experiments", build_experiment_row(cfg))
+        sink.write("experiment_versions", build_experiment_version_row(cfg))
         sink.write("user_covariates", generate_covariates(users))
         assignments = build_assignments(users, cfg)
         sink.write("assignments", assignments)
@@ -174,6 +176,60 @@ def test_query_endpoint(client):
     # Non-read-only statements are rejected.
     assert client.post("/query", json={"sql": "drop table experiment_metrics"}).status_code == 422
     assert client.post("/query", json={"sql": "select 1; select 2"}).status_code == 422
+
+
+def test_registry_list_and_versions(client):
+    r = client.get("/registry/experiments")
+    assert r.status_code == 200
+    exps = r.json()
+    assert any(e["experiment_id"] == "exp_001" for e in exps)
+    assert all(e["version"] >= 1 and e["config_hash"] for e in exps)
+
+    # status filter
+    running = client.get("/registry/experiments", params={"status": "running"}).json()
+    assert all(e["status"] == "running" for e in running)
+
+    hist = client.get("/registry/experiments/exp_001/versions")
+    assert hist.status_code == 200
+    assert hist.json()[0]["version"] == 1
+
+
+def test_registry_publish_new_version(client):
+    # State-robust (the warehouse persists across runs): adapt to current config.
+    s0 = client.get("/experiments/exp_001").json()["traffic_split"]
+    new_split = 0.3 if abs(s0 - 0.3) > 1e-9 else 0.35
+    n_versions = len(client.get("/registry/experiments/exp_001/versions").json())
+
+    # An unchanged publish is a no-op (409).
+    assert client.post("/registry/experiments/exp_001/versions", json={}).status_code == 409
+
+    # Changing the traffic split creates the next version and moves the pointer.
+    r = client.post("/registry/experiments/exp_001/versions", json={"traffic_split": new_split})
+    assert r.status_code == 201
+    assert r.json()["version"] == n_versions + 1
+    assert abs(r.json()["traffic_split"] - new_split) < 1e-9
+    assert abs(client.get("/experiments/exp_001").json()["traffic_split"] - new_split) < 1e-9
+    # Restore the original split.
+    client.post("/registry/experiments/exp_001/versions", json={"traffic_split": s0})
+
+
+def test_assignment_lookup_is_deterministic(client):
+    a = client.get("/assign/exp_001/user_0000042")
+    assert a.status_code == 200
+    body = a.json()
+    assert body["variant"] in ("control", "treatment")
+    assert 0.0 <= body["bucket"] < 1.0
+    # Same user+experiment always maps to the same variant.
+    assert client.get("/assign/exp_001/user_0000042").json()["variant"] == body["variant"]
+    assert client.get("/assign/nope/u1").status_code == 404
+
+
+def test_user_assignments_across_running_experiments(client):
+    r = client.get("/users/user_0000042/assignments")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["user_id"] == "user_0000042"
+    assert any(a["experiment_id"] == "exp_001" for a in body["assignments"])
 
 
 def test_live_metrics_ws(client):

@@ -23,6 +23,7 @@ from simulator.ecommerce_simulator import (
     SimConfig,
     build_assignments,
     build_experiment_row,
+    build_experiment_version_row,
     generate_events,
 )
 from simulator.sink import DuckDBSink, KafkaSink
@@ -54,6 +55,7 @@ def seed(
     sink = DuckDBSink(reset=True)
     for table, df in [
         ("experiments", experiment),
+        ("experiment_versions", build_experiment_version_row(cfg)),
         ("user_covariates", covariates),
         ("assignments", assignments),
         ("events", events),
@@ -308,6 +310,7 @@ def _seed_dimensions(cfg: SimConfig):
     assignments = build_assignments(users, cfg)
     sink = DuckDBSink(reset=True)  # fresh warehouse, empty raw.events
     sink.write("experiments", build_experiment_row(cfg))
+    sink.write("experiment_versions", build_experiment_version_row(cfg))
     sink.write("user_covariates", generate_covariates(users))
     sink.write("assignments", assignments)
     sink.close()

@@ -100,6 +100,44 @@ class ResultsOut(BaseModel):
     safe_to_ship: bool
 
 
+class ExperimentVersion(BaseModel):
+    experiment_id: str
+    version: int
+    name: str
+    hypothesis: str | None = None
+    primary_metric: str | None = None
+    guardrail_metrics: list[str] = Field(default_factory=list)
+    traffic_split: float
+    status: str
+    config_hash: str
+    created_at: datetime | None = None
+
+
+class VersionPublish(BaseModel):
+    """Fields that can be changed in a new version (all optional; omitted fields
+    inherit the current config)."""
+    name: str | None = None
+    hypothesis: str | None = None
+    primary_metric: str | None = None
+    guardrail_metrics: list[str] | None = None
+    traffic_split: float | None = None
+    status: str | None = None
+
+
+class AssignmentLookup(BaseModel):
+    experiment_id: str
+    user_id: str
+    variant: str
+    bucket: float          # the user's hash bucket in [0, 1)
+    traffic_split: float
+    eligible: bool
+
+
+class UserAssignments(BaseModel):
+    user_id: str
+    assignments: list[AssignmentLookup]
+
+
 class PowerOut(BaseModel):
     baseline_rate: float
     mde: float

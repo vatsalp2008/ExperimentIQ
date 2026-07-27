@@ -35,6 +35,10 @@ _TABLE_COLUMNS = {
         "user_id", "pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases",
         "account_age_days", "country", "device_type",
     ],
+    "experiment_versions": [
+        "experiment_id", "version", "name", "hypothesis", "primary_metric",
+        "guardrail_metrics", "traffic_split", "status", "config_hash", "created_at",
+    ],
 }
 
 

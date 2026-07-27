@@ -91,19 +91,50 @@ def build_assignments(users: pd.DataFrame, cfg: SimConfig) -> pd.DataFrame:
     )
 
 
+_DEMO_EXPERIMENT = {
+    "name": "Checkout CTA redesign",
+    "hypothesis": "A higher-contrast checkout CTA lifts purchase rate.",
+    "primary_metric": "purchase_rate",
+    "guardrail_metrics": ["ctr", "revenue"],
+    "status": "running",
+}
+
+
 def build_experiment_row(cfg: SimConfig) -> pd.DataFrame:
     return pd.DataFrame(
         [
             {
                 "experiment_id": cfg.experiment_id,
-                "name": "Checkout CTA redesign",
-                "hypothesis": "A higher-contrast checkout CTA lifts purchase rate.",
-                "primary_metric": "purchase_rate",
-                "guardrail_metrics": ["ctr", "revenue"],
+                **_DEMO_EXPERIMENT,
                 "traffic_split": cfg.traffic_split,
                 "start_date": cfg.start_date,
                 "end_date": cfg.start_date + timedelta(days=cfg.n_days),
-                "status": "running",
+            }
+        ]
+    )
+
+
+def build_experiment_version_row(cfg: SimConfig) -> pd.DataFrame:
+    """Seed version 1 of the demo experiment in the registry history."""
+    from registry import config_hash
+
+    e = _DEMO_EXPERIMENT
+    return pd.DataFrame(
+        [
+            {
+                "experiment_id": cfg.experiment_id,
+                "version": 1,
+                "name": e["name"],
+                "hypothesis": e["hypothesis"],
+                "primary_metric": e["primary_metric"],
+                "guardrail_metrics": e["guardrail_metrics"],
+                "traffic_split": cfg.traffic_split,
+                "status": e["status"],
+                "config_hash": config_hash(
+                    e["name"], e["hypothesis"], e["primary_metric"],
+                    e["guardrail_metrics"], cfg.traffic_split, e["status"],
+                ),
+                "created_at": cfg.start_date,
             }
         ]
     )
