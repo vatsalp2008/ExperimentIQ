@@ -11,10 +11,10 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 > backend (experiment CRUD, results/health/causal/query API, live-metrics
 > WebSocket), a Kafka streaming path (KRaft broker via Docker → consumer →
 > DuckDB), **and** a React 19 + TypeScript dashboard with six panels — all
-> verified end-to-end (60 tests — 59 run + the Kafka round-trip that runs when a
+> verified end-to-end (64 tests — 63 run + the Kafka round-trip that runs when a
 > broker is up — plus a screenshotted UI). Includes Bayesian, Synthetic-Control,
-> and interference/cluster-randomization stretch goals; remaining work is other
-> stretch goals / Snowflake (see
+> interference/cluster-randomization, and experiment-registry stretch goals;
+> remaining work is other stretch goals / Snowflake (see
 > [ADR-008](docs/ADR-008-phase1-deviations.md)).
 
 ---
@@ -112,6 +112,9 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
 | GET | `/results/{id}` | Full statistical readout (SRM, Welch, CUPED, delta, sequential, novelty, corrected) |
 | GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
+| GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
+| POST | `/registry/experiments/{id}/versions` | Publish a new config version |
+| GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | Stateless variant lookup (consistent hashing) |
 | WS | `/ws/experiments/{id}/live` | Streams cumulative metrics day-by-day |
 
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
@@ -219,6 +222,7 @@ experimentiq/
 9. [Bayesian A/B testing alongside frequentist](docs/ADR-009-bayesian.md)
 10. [Synthetic Control alongside DiD](docs/ADR-010-synthetic-control.md)
 11. [Interference: cluster randomization + spillover](docs/ADR-011-interference.md)
+12. [Experiment registry: versioning + stateless assignment](docs/ADR-012-experiment-registry.md)
 
 ---
 
