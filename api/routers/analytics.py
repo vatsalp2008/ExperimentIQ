@@ -71,7 +71,7 @@ def causal(experiment_id: str):
         res = analysis.run_causal_demo(experiment_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    return CausalOut(did=res.did, psm=res.psm, synthetic_control=res.synthetic_control)
+    return CausalOut(**vars(res))
 
 
 @router.get("/interference", response_model=InterferenceOut)

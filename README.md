@@ -57,7 +57,7 @@ a Kafka topic instead.
 | Novelty detection | `stats_engine/novelty.py` | Weekly effect decay, tested for significance |
 | Metric catalog | `stats_engine/metrics.py` | The five metrics an experiment can use, and the test and correction each one gets |
 | Ship decision | `stats_engine/decision.py` | One verdict with a reason for every check ([ADR-013](docs/ADR-013-ship-decision.md)) |
-| Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences via OLS |
+| Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences with errors clustered by unit, overall and per period; parallel-trends check |
 | Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
 | Causal: Synthetic Control | `stats_engine/causal/synthetic_control.py` | Donor-weighted control for one treated unit ([ADR-010](docs/ADR-010-synthetic-control.md)) |
 | Interference | `stats_engine/interference.py` | Cluster randomization + design effect + spillover detection ([ADR-011](docs/ADR-011-interference.md)) |
@@ -194,9 +194,9 @@ data for them, lifecycle actions, power calculator),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, when the experiment could have been stopped, a
 power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
-novelty-decay curve, assignment balance over time), **Causal** (DiD, PSM with a
-covariate-balance chart, and Synthetic Control with a treated-vs-synthetic
-trajectory), **Interference** (cluster-randomization design effect + spillover
+novelty-decay curve, assignment balance over time), **Causal** (DiD with both groups
+before and after a launch and a parallel-trends chart, PSM with a covariate-balance
+chart, and Synthetic Control with a treated-vs-synthetic trajectory), **Interference** (cluster-randomization design effect + spillover
 scatter), and **SQL Explorer** (read-only queries against DuckDB).
 
 ## Kafka streaming

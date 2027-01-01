@@ -293,8 +293,33 @@ class TimeseriesPoint(BaseModel):
     pageviews_per_session: float | None = None
 
 
+class DidWeekOut(BaseModel):
+    period: int
+    treated: float
+    control: float
+    gap: float                  # treated - control, minus what it was before the launch
+    ci_lower: float
+    ci_upper: float
+
+
+class DidScenarioOut(BaseModel):
+    """A launch in one of two regions, simulated with a known effect."""
+    true_effect: float
+    launch_week: int            # the first week with the change
+    n_stores: int               # per region
+    att: float
+    ci_lower: float
+    ci_upper: float
+    p_value: float
+    parallel_trends_p: float
+    after_vs_before: float      # two comparisons that look right and are not
+    region_vs_region: float
+    weeks: list[DidWeekOut]
+
+
 class CausalOut(BaseModel):
-    did: dict
+    did: dict                   # the experiment's own revenue, before and during
+    did_scenario: DidScenarioOut
     psm: dict
     synthetic_control: dict
 

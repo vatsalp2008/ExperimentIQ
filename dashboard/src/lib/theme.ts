@@ -80,9 +80,11 @@ export function ticksFor(lo: number, hi: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
-// An axis that fits these values and zero, with its labels free of rounding noise.
-export function valueAxis(values: number[]) {
-  const ticks = ticksFor(Math.min(0, ...values), Math.max(0, ...values));
+// An axis that fits these values (and zero, unless told otherwise), with its labels
+// free of rounding noise.
+export function valueAxis(values: number[], { zero = true } = {}) {
+  const fit = zero ? [0, ...values] : values;
+  const ticks = ticksFor(Math.min(...fit), Math.max(...fit));
   return {
     ...axisProps, ticks, domain: [ticks[0], ticks[ticks.length - 1]], interval: 0,
     tickFormatter: (v: number) => String(Number(v.toPrecision(6))).replace("-", "−"),

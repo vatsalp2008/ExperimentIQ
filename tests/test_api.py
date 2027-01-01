@@ -155,6 +155,16 @@ def test_causal_endpoint(client):
     assert r.status_code == 200
     body = r.json()
     assert "att" in body["did"]
+    # DiD recovers the simulated +5; the two naive comparisons are far off.
+    scenario = body["did_scenario"]
+    assert scenario["ci_lower"] < scenario["true_effect"] < scenario["ci_upper"]
+    assert abs(scenario["att"] - scenario["true_effect"]) < 1
+    # Its interval is clustered by store. Without that it would be 1.81 wide.
+    assert scenario["ci_upper"] - scenario["ci_lower"] == pytest.approx(1.47, abs=0.05)
+    assert scenario["after_vs_before"] > 8 and scenario["region_vs_region"] > 11
+    assert scenario["parallel_trends_p"] > 0.05
+    after = [w["gap"] for w in scenario["weeks"] if w["period"] >= scenario["launch_week"]]
+    assert len(after) == 8 and sum(after) / 8 == pytest.approx(scenario["att"])
     # PSM recovers the injected +8 effect (naive is biased high).
     assert abs(body["psm"]["att"] - 8.0) < 1.0
     assert body["psm"]["naive_estimate"] > body["psm"]["att"]

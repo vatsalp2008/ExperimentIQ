@@ -2,8 +2,12 @@
 and de-biases a confounded comparison."""
 import numpy as np
 import pandas as pd
+import pytest
 
+import analysis
+import db
 from stats_engine.causal import did, psm
+from stats_engine.hypothesis import t_test
 
 
 def test_did_recovers_injected_effect():
@@ -23,6 +27,73 @@ def test_did_recovers_injected_effect():
     assert abs(res.att - true_att) < 0.5
     assert res.p_value < 0.001
     assert res.ci_lower < true_att < res.ci_upper
+
+
+def _panel(rng, *, units=60, weeks=16, launch=8, effect=5.0, extra_growth=0.0):
+    """Two groups of stores over time. Stores differ, both groups grow, and noise
+    carries over from one week to the next, as it does in real sales."""
+    treated, t = np.repeat([0, 1], units), np.arange(weeks)
+    noise = rng.normal(0, 4, (2 * units, weeks))
+    for w in range(1, weeks):
+        noise[:, w] = 0.7 * noise[:, w - 1] + np.sqrt(1 - 0.7**2) * noise[:, w]
+    y = 50 + 8 * treated[:, None] + rng.normal(0, 6, 2 * units)[:, None] + 0.6 * t + noise
+    y += extra_growth * np.outer(treated, t)
+    y[:, launch:] += effect * treated[:, None]
+    return pd.DataFrame({
+        "y": y.ravel(), "store": np.repeat(np.arange(2 * units), weeks),
+        "week": np.tile(t, 2 * units), "treated": np.repeat(treated, weeks),
+        "post": np.tile((t >= launch).astype(int), 2 * units),
+    })
+
+
+@pytest.mark.parametrize("weeks", [2, 16])      # before/after only, and many weeks
+def test_did_intervals_hold_the_true_effect_95_percent_of_the_time(weeks):
+    """Regression: repeated measurements of one store were treated as independent. The
+    intervals were twice too wide for two periods and too narrow for many."""
+    rng = np.random.default_rng(1)
+    held = []
+    for _ in range(400):
+        panel = _panel(rng, weeks=weeks, launch=weeks // 2)
+        res = did.difference_in_differences(panel, "y", unit_col="store")
+        held.append(res.ci_lower <= 5.0 <= res.ci_upper)
+    assert 0.92 < np.mean(held) < 0.98
+
+
+def test_gaps_are_flat_before_the_launch_and_average_to_the_effect_after_it():
+    panel = _panel(np.random.default_rng(3), units=400)
+    gaps = did.gap_by_period(panel, "y", unit_col="store", time_col="week")
+    assert [g.period for g in gaps] == list(range(16))
+    res = did.difference_in_differences(panel, "y", time_col="week", unit_col="store")
+    assert np.mean([g.gap for g in gaps[8:]]) == pytest.approx(res.att)
+    assert all(abs(g.gap) < 1 for g in gaps[:8]) and all(g.gap > 3.5 for g in gaps[8:])
+    assert all(g.ci_lower < g.gap < g.ci_upper for g in gaps)
+    # The averages themselves are plain ones.
+    assert gaps[0].treated == pytest.approx(panel[(panel.week == 0) & (panel.treated == 1)].y.mean())
+    assert res.parallel_trends_p > 0.05
+
+
+def test_groups_that_drift_apart_before_the_launch_are_noticed():
+    """Without a launch effect, a region that simply grows faster looks like a success.
+    The parallel-trends check has to say so."""
+    panel = _panel(np.random.default_rng(4), units=200, effect=0.0, extra_growth=0.5)
+    res = did.difference_in_differences(panel, "y", time_col="week", unit_col="store")
+    assert res.ci_lower > 2                      # a confident, wrong answer
+    assert res.parallel_trends_p < 0.001         # with a clear warning
+    gaps = did.gap_by_period(panel, "y", unit_col="store", time_col="week")
+    assert gaps[0].ci_upper < 0 < gaps[7].ci_lower
+
+
+def test_did_on_an_experiment_compares_how_much_each_user_changed(make_experiment):
+    """With one row before and one after, clustered DiD is exactly that comparison."""
+    experiment = make_experiment(n_users=4_000, lift=0.3)
+    with db.read_conn() as con:
+        m = con.execute("select variant, revenue - pre_exp_revenue as change from experiment_metrics").df()
+    expected = t_test(*(m[m.variant == v].change for v in ("control", "treatment")))
+
+    res = analysis.run_causal_demo(experiment).did
+    assert res["att"] == pytest.approx(expected.estimate)
+    assert res["ci_lower"] == pytest.approx(expected.ci_lower, rel=0.01)
+    assert res["ci_upper"] == pytest.approx(expected.ci_upper, rel=0.01)
 
 
 def test_psm_reduces_covariate_imbalance_and_bias():

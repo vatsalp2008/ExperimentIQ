@@ -279,7 +279,21 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"(95% CI [{d['ci_lower']:.3f}, {d['ci_upper']:.3f}], p={d['p_value']:.4g})\n"
             "[dim]pre=pre-experiment revenue, post=in-experiment revenue; "
             "treated=treatment arm.[/]",
-            title="Difference-in-Differences",
+            title="Difference-in-Differences on this experiment",
+            border_style="cyan",
+        )
+    )
+    s = res.did_scenario
+    console.print(
+        Panel(
+            f"True effect (injected) = [bold]+{s['true_effect']:.1f}[/]\n"
+            f"After vs. before = [bold]{s['after_vs_before']:+.2f}[/]  ← includes the growth both regions had\n"
+            f"Region vs. region = [bold]{s['region_vs_region']:+.2f}[/]  ← includes their old difference\n"
+            f"DiD = [bold]{s['att']:+.2f}[/] (95% CI [{s['ci_lower']:.2f}, {s['ci_upper']:.2f}]); "
+            f"parallel trends before the launch: p={s['parallel_trends_p']:.2f}\n"
+            f"[dim]Labelled synthetic scenario: a change launched in one of two regions in week "
+            f"{s['launch_week']}, weekly sales of {s['n_stores']} stores in each.[/]",
+            title="Difference-in-Differences: a launch in one region",
             border_style="cyan",
         )
     )

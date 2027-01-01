@@ -176,8 +176,25 @@ export interface TimeseriesPoint {
   pageviews_per_session: number | null;
 }
 
+// A launch in one of two regions, simulated with a known effect.
+export interface DidScenario {
+  true_effect: number;
+  launch_week: number; // the first week with the change
+  n_stores: number; // per region
+  att: number;
+  ci_lower: number;
+  ci_upper: number;
+  p_value: number;
+  parallel_trends_p: number;
+  after_vs_before: number;
+  region_vs_region: number;
+  // gap: treated - control, minus what it was before the launch
+  weeks: { period: number; treated: number; control: number; gap: number; ci_lower: number; ci_upper: number }[];
+}
+
 export interface Causal {
   did: { att: number; ci_lower: number; ci_upper: number; p_value: number; n: number };
+  did_scenario: DidScenario;
   psm: {
     true_effect: number;
     naive_estimate: number;

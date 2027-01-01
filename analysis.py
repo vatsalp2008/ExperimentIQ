@@ -241,9 +241,47 @@ def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialRea
 
 @dataclass
 class CausalDemoResult:
-    did: dict[str, Any]
+    did: dict[str, Any]               # the experiment's own revenue
+    did_scenario: dict[str, Any]
     psm: dict[str, Any]
     synthetic_control: dict[str, Any]
+
+
+def _did_scenario() -> dict[str, Any]:
+    """Labelled scenario: a change launched in one of two regions; weekly sales per
+    store, with a known effect.
+
+    One region always sold more and both are growing. So "after against before" counts
+    the growth as an effect, and "this region against the other" counts the old
+    difference. DiD removes both."""
+    rng = np.random.default_rng(0)
+    stores, launch, true_effect = 120, 9, 5.0       # per region; launched in week 9
+    weeks = np.arange(1, 17)
+    treated = np.repeat([0, 1], stores)
+    shared = 0.6 * weeks + 2.0 * np.sin(2 * np.pi * weeks / 8)
+    noise = rng.normal(0, 4, (len(treated), len(weeks)))
+    for w in range(1, len(weeks)):                  # a good week is often followed by another
+        noise[:, w] = 0.5 * noise[:, w - 1] + np.sqrt(0.75) * noise[:, w]
+    sales = 50 + 8 * treated[:, None] + rng.normal(0, 6, len(treated))[:, None] + shared + noise
+    sales[:, weeks >= launch] += true_effect * treated[:, None]
+
+    panel = pd.DataFrame({
+        "sales": sales.ravel(),
+        "store": np.repeat(np.arange(len(treated)), len(weeks)),
+        "week": np.tile(weeks, len(treated)),
+        "treated": np.repeat(treated, len(weeks)),
+    })
+    panel["post"] = (panel.week >= launch).astype(int)
+    res = did.difference_in_differences(panel, "sales", time_col="week", unit_col="store")
+    mean = panel.groupby(["treated", "post"]).sales.mean()
+    return {
+        "true_effect": true_effect, "launch_week": launch, "n_stores": stores,
+        "att": res.att, "ci_lower": res.ci_lower, "ci_upper": res.ci_upper,
+        "p_value": res.p_value, "parallel_trends_p": res.parallel_trends_p,
+        "after_vs_before": float(mean[1, 1] - mean[1, 0]),
+        "region_vs_region": float(mean[1, 1] - mean[0, 1]),
+        "weeks": [vars(g) for g in did.gap_by_period(panel, "sales", "store", "week")],
+    }
 
 
 def _synthetic_control_demo() -> dict[str, Any]:
@@ -342,8 +380,9 @@ def run_interference_demo() -> InterferenceDemoResult:
 
 
 def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult:
-    """DiD on the real warehouse (pre vs. in-experiment revenue) + a labelled
-    synthetic PSM scenario. Shared by the CLI and the API so they never diverge.
+    """DiD on the real warehouse (pre vs. in-experiment revenue) + labelled synthetic
+    scenarios for DiD over time, PSM and synthetic control. Shared by the CLI and the
+    API so they never diverge.
     """
     with read_conn() as con:
         m = con.execute(
@@ -357,12 +396,12 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
     treated = (m.variant == "treatment").astype(int)
     long = pd.concat(
         [
-            pd.DataFrame({"y": m.pre_exp_revenue, "treated": treated, "post": 0}),
-            pd.DataFrame({"y": m.revenue, "treated": treated, "post": 1}),
+            pd.DataFrame({"user": m.user_id, "y": m.pre_exp_revenue, "treated": treated, "post": 0}),
+            pd.DataFrame({"user": m.user_id, "y": m.revenue, "treated": treated, "post": 1}),
         ],
         ignore_index=True,
     )
-    did_res = did.difference_in_differences(long, outcome="y")
+    did_res = did.difference_in_differences(long, outcome="y", unit_col="user")
 
     # --- PSM: labelled synthetic observational scenario, known +8 effect. -----
     rng = np.random.default_rng(0)
@@ -380,6 +419,7 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
             "att": did_res.att, "ci_lower": did_res.ci_lower,
             "ci_upper": did_res.ci_upper, "p_value": did_res.p_value, "n": did_res.n,
         },
+        did_scenario=_did_scenario(),
         psm={
             "true_effect": true_effect, "naive_estimate": naive,
             "att": psm_res.att, "att_std_err": psm_res.att_std_err,
