@@ -2,6 +2,7 @@
 export const COLORS = {
   control: "#2a78d6",
   treatment: "#eb6834",
+  third: "#6a4ce2", // a series that is neither group; validated next to the orange
   good: "#0ca30c",
   warning: "#fab219",
   critical: "#d03b3b",
@@ -58,6 +59,35 @@ export const CHANGES = {
 } as const;
 
 export const formatP = (p: number) => (p < 0.001 ? "< 0.001" : p.toFixed(3));
+
+// Two significant digits, however small: for comparing p-values with each other.
+export const SMALLEST_P = 1e-6;
+export const formatTinyP = (p: number) =>
+  p <= SMALLEST_P ? "< 0.000001" : p.toLocaleString("en-US", { maximumSignificantDigits: 2 });
+
+// A limit or target in a chart, as opposed to data.
+export const referenceLine = {
+  stroke: COLORS.textSecondary, strokeWidth: 1.5, strokeDasharray: "6 4",
+} as const;
+
+// Round steps (1, 2 or 5 times a power of ten) that cover lo to hi, about five of them.
+export function ticksFor(lo: number, hi: number): number[] {
+  const rough = (hi - lo) / 5 || 1;
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5].map((m) => m * unit).find((s) => s >= rough) ?? 10 * unit;
+  const first = Math.floor(lo / step);
+  const last = Math.ceil(hi / step);
+  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
+}
+
+// An axis that fits these values and zero, with its labels free of rounding noise.
+export function valueAxis(values: number[]) {
+  const ticks = ticksFor(Math.min(0, ...values), Math.max(0, ...values));
+  return {
+    ...axisProps, ticks, domain: [ticks[0], ticks[ticks.length - 1]], interval: 0,
+    tickFormatter: (v: number) => String(Number(v.toPrecision(6))).replace("-", "−"),
+  };
+}
 
 // Fixed decimals with a real minus sign, which lines up with "+" in a column.
 export const fixed = (v: number, digits: number) => v.toFixed(digits).replace("-", "−");

@@ -153,10 +153,17 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
         )
 
     # --- Sequential ----------------------------------------------------------
+    seq = analysis.sequential_readout(experiment_id)
+    looks = ", ".join(
+        f"day {look.day}: {'still to come' if look.p_value is None else f'{look.p_value:.2g}'}"
+        f" vs {look.boundary:.2g}{' [green]✓[/]' if look.crossed else ''}"
+        for look in seq.looks
+    )
     console.print(
-        f"[bold]Sequential[/]: always-valid p (mSPRT) = {res.always_valid_p:.4g}; "
-        f"O'Brien-Fleming 5-look nominal boundaries = "
-        f"{[round(p, 4) for p in res.obf_boundary.nominal_p_boundaries]}"
+        f"[bold]Sequential[/]: always-valid p (mSPRT) = {res.always_valid_p:.4g}. "
+        f"O'Brien-Fleming looks, p vs bound — {looks}. "
+        + (f"Checking daily for p < {seq.alpha} would have stopped on day "
+           f"{seq.peeking_stop}, which is not valid." if seq.peeking_stop else "")
     )
 
     # --- Novelty -------------------------------------------------------------

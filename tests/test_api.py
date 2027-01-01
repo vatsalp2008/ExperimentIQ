@@ -4,6 +4,8 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from stats_engine.sequential import obrien_fleming_boundary
+
 
 @pytest.fixture(scope="session")
 def client(warehouse):
@@ -117,7 +119,6 @@ def test_results(client):
     revenue = body["metrics"][2]
     assert revenue["test"]["estimate"] > 0
     assert revenue["cuped"]["variance_reduction_pct"] > 0
-    assert len(body["obf_nominal_boundaries"]) == 5
     # Bayesian view agrees treatment is better on the conversion metric.
     assert body["bayesian"]["prob_treatment_better"] > 0.5
 
@@ -244,15 +245,37 @@ def test_user_assignments_across_running_experiments(client):
 
 def test_live_metrics_ws(client):
     with client.websocket_connect("/ws/experiments/exp_001/live?delay_ms=0") as ws:
-        first = ws.receive_json()
-        assert first["type"] == "tick"
-        assert first["day"] == 0
-        assert "treatment" in first and "control" in first
-        # Drain until completion.
-        seen_complete = False
-        for _ in range(400):
-            msg = ws.receive_json()
-            if msg["type"] == "complete":
-                seen_complete = True
-                break
-        assert seen_complete
+        ticks = []
+        while (frame := ws.receive_json())["type"] == "tick":
+            ticks.append(frame)
+        assert frame == {"type": "complete"}
+    assert [t["day"] for t in ticks] == list(range(1, 22))
+    # Regression: the stream always showed conversion. It now ends where the results do.
+    primary = client.get("/results/exp_001").json()["metrics"][0]["test"]
+    for field in ("estimate", "ci_lower", "ci_upper", "p_value"):
+        assert ticks[-1][field] == pytest.approx(primary[field])
+
+
+def test_live_metrics_ws_says_why_there_is_nothing(client):
+    with client.websocket_connect("/ws/experiments/nope/live") as ws:
+        assert ws.receive_json() == {"type": "error", "detail": "unknown experiment 'nope'"}
+
+
+def test_sequential_endpoint(client):
+    body = client.get("/results/exp_001/sequential").json()
+    results = client.get("/results/exp_001").json()
+    assert body["metric"] == results["metrics"][0]["name"]
+    assert [look["day"] for look in body["looks"]] == [4, 8, 13, 17, 21]
+    assert tuple(look["boundary"] for look in body["looks"]) \
+        == obrien_fleming_boundary(5).nominal_p_boundaries
+    last = body["days"][-1]
+    assert last["day"] == 21 and last["date"] == "2026-06-21"
+    assert last["n_users"] == results["n_control"] + results["n_treatment"]
+    assert last["p_value"] == pytest.approx(results["metrics"][0]["test"]["p_value"])
+    assert last["always_valid_p"] == pytest.approx(results["always_valid_p"])
+    for look in body["looks"]:
+        day = next(d for d in body["days"] if d["day"] == look["day"])
+        assert look["p_value"] == day["p_value"]
+        assert look["crossed"] == (look["p_value"] < look["boundary"])
+
+    assert client.get("/results/nope/sequential").status_code == 404

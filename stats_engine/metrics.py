@@ -99,7 +99,13 @@ class MetricResult:
         return self.test.estimate / self.baseline if self.baseline else None
 
 
-def _test(metric: Metric, role: Role, control: pd.DataFrame, treatment: pd.DataFrame) -> MetricResult:
+def measure(
+    metric: Metric, role: Role, control: pd.DataFrame, treatment: pd.DataFrame
+) -> MetricResult:
+    """Test one metric on its own, without a multiple-testing correction.
+
+    Both frames hold one row per user: the metric's columns and the CUPED covariate.
+    """
     num_c, num_t = (arm[metric.numerator].to_numpy(dtype=float) for arm in (control, treatment))
     if metric.denominator is not None:
         den_c, den_t = (
@@ -139,12 +145,12 @@ def evaluate(
     rest = [name for name in CATALOG if name != primary and name not in guardrails]
 
     def family(names: list[str], role: Role, correct) -> list[MetricResult]:
-        results = [_test(get(name), role, control, treatment) for name in names]
+        results = [measure(get(name), role, control, treatment) for name in names]
         adjusted = correct([r.test.p_value for r in results]).adjusted_p_values
         return [replace(r, adjusted_p_value=p) for r, p in zip(results, adjusted)]
 
     return [
-        _test(get(primary), "primary", control, treatment),
+        measure(get(primary), "primary", control, treatment),
         *family(guardrails, "guardrail", bonferroni),
         *family(rest, "secondary", benjamini_hochberg),
     ]

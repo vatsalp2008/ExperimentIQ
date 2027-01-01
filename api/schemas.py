@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
@@ -195,12 +195,41 @@ class ResultsOut(BaseModel):
     srm: SRMOut
     metrics: list[MetricResultOut]  # primary, then guardrails, then the rest
     always_valid_p: float           # of the primary metric
-    obf_nominal_boundaries: list[float]
     novelty: NoveltyOut | None      # of the primary metric
     power: EffectPowerOut | None    # of the primary metric
     bayesian: BayesianOut
     decision: DecisionOut
     safe_to_ship: bool          # shorthand for decision.verdict == "ship"
+
+
+class DayOut(BaseModel):
+    """The primary metric at the end of one day, with all data up to then."""
+    day: int                    # 1 = the first day
+    date: date
+    n_users: int
+    estimate: float
+    ci_lower: float
+    ci_upper: float
+    p_value: float              # valid only on the planned last day
+    always_valid_p: float       # valid on every day
+
+
+class LookOut(BaseModel):
+    day: int
+    boundary: float             # stop if the p-value is below this
+    p_value: float | None       # None: this day has not come yet
+    crossed: bool
+
+
+class SequentialOut(BaseModel):
+    """When could this experiment have been stopped? Each ``*_stop`` is a day."""
+    metric: str
+    alpha: float
+    days: list[DayOut]
+    looks: list[LookOut]        # O'Brien-Fleming
+    peeking_stop: int | None    # first day with p < alpha; stopping there is not valid
+    planned_stop: int | None
+    always_valid_stop: int | None
 
 
 class ExperimentVersion(BaseModel):
@@ -326,7 +355,6 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
         ),
         metrics=[_metric_out(m) for m in r.metrics],
         always_valid_p=r.always_valid_p,
-        obf_nominal_boundaries=r.obf_boundary.nominal_p_boundaries,
         novelty=novelty,
         power=EffectPowerOut(
             min_effect=r.power.min_effect, achieved_power=r.power.achieved_power,

@@ -1,14 +1,17 @@
 import { useState } from "react";
 import {
-  CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useStore } from "../lib/store";
 import type { Decision, Results } from "../lib/api";
-import { Card, Empty, Meter, Stat } from "../components/ui";
+import { Button, Card, Empty, Meter } from "../components/ui";
 import { ChartTooltip } from "../components/charts";
 import { MetricsTable } from "../components/MetricsTable";
 import { NoResults } from "../components/NoResults";
-import { CHECKS, COLORS, VERDICTS, axisProps, fixed, formatP, gridProps, signed } from "../lib/theme";
+import { SequentialCard } from "../components/SequentialCard";
+import {
+  CHECKS, COLORS, VERDICTS, axisProps, fixed, formatP, gridProps, signed, valueAxis,
+} from "../lib/theme";
 import { useLiveMetrics } from "../hooks/useLiveMetrics";
 
 // The verdict, and every check behind it with its reason.
@@ -42,34 +45,33 @@ function DecisionBanner({ decision, n }: { decision: Decision; n: string }) {
   );
 }
 
-function LiveStream({ experimentId }: { experimentId: string }) {
-  const { ticks, status, start, stop } = useLiveMetrics(experimentId);
-  const data = ticks.map((t) => ({ day: t.day, "conversion Δ": t.cumulative_conversion_delta }));
+function LiveStream({ experimentId, metric }: { experimentId: string; metric: string }) {
+  const { days, status, start, stop } = useLiveMetrics(experimentId);
+  const data = days.map((d) => ({ day: d.day, effect: d.estimate, interval: [d.ci_lower, d.ci_upper] }));
   return (
-    <Card title="Live metric stream" subtitle="Replays the experiment day-by-day over a WebSocket">
+    <Card title="Live metric stream"
+      subtitle={`Replays the experiment over a WebSocket: the change in ${metric.toLowerCase()} with its 95% interval, narrowing as data comes in`}>
       <div className="mb-3 flex items-center gap-2">
-        <button onClick={() => start(200)} className="rounded-md px-3 py-1.5 text-sm font-medium text-white"
-          style={{ background: COLORS.control }}>
-          {status === "streaming" ? "Streaming…" : "Replay"}
-        </button>
-        <button onClick={stop} className="rounded-md border px-3 py-1.5 text-sm"
-          style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>Stop</button>
+        <Button onClick={() => start(200)}>{status === "streaming" ? "Streaming…" : "Replay"}</Button>
+        <Button onClick={stop} secondary>Stop</Button>
         <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-          {status === "complete" ? "complete" : status === "error" ? "error" : `${ticks.length} days`}
+          {status === "complete" ? "complete" : status === "error" ? "error" : `${days.length} days`}
         </span>
       </div>
       {data.length === 0 ? (
-        <Empty>Press Replay to stream cumulative treatment effect over time.</Empty>
+        <Empty>Press Replay to watch the estimate settle, day by day.</Empty>
       ) : (
         <ResponsiveContainer width="100%" height={220}>
-          <LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
+          <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="day" {...axisProps} label={{ value: "day", position: "insideBottom", offset: -2, fill: COLORS.muted, fontSize: 11 }} />
-            <YAxis {...axisProps} width={56} />
+            <YAxis {...valueAxis(days.flatMap((d) => [d.ci_lower, d.ci_upper]))} width={56} />
             <ReferenceLine y={0} stroke={COLORS.baseline} />
-            <Tooltip content={<ChartTooltip />} />
-            <Line type="monotone" dataKey="conversion Δ" stroke={COLORS.treatment} strokeWidth={2} dot={false} isAnimationActive={false} />
-          </LineChart>
+            <Tooltip content={<ChartTooltip unit="day" />} />
+            <Area dataKey="interval" name="95% interval" stroke="none" fill={COLORS.treatment} fillOpacity={0.12}
+              activeDot={false} isAnimationActive={false} />
+            <Line dataKey="effect" name="change" stroke={COLORS.treatment} strokeWidth={2} dot={false} isAnimationActive={false} />
+          </ComposedChart>
         </ResponsiveContainer>
       )}
     </Card>
@@ -131,12 +133,11 @@ function PowerCard({ results }: { results: Results }) {
 }
 
 export default function LiveResults() {
-  const { results, selectedId } = useStore();
+  const results = useStore((s) => s.results);
   const [compareRaw, setCompareRaw] = useState(false);
 
   if (!results) return <NoResults />;
 
-  const primary = results.metrics[0];
   // The Bayesian model uses conversions without CUPED, so compare like with like.
   const conversion = results.metrics.find((m) => m.name === "conversion_rate")!.unadjusted!;
   const b = results.bayesian;
@@ -152,21 +153,10 @@ export default function LiveResults() {
         <MetricsTable metrics={results.metrics} compareRaw={compareRaw} />
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      <SequentialCard results={results} />
+
+      <div className="grid gap-5 lg:grid-cols-2">
         <CupedCard results={results} compare={compareRaw} onCompare={setCompareRaw} />
-
-        <Card title="Sequential testing" subtitle={primary.label}>
-          <Stat label="Always-valid p (mSPRT)" value={formatP(results.always_valid_p)}
-            sub="valid at any sample size — safe to peek" />
-          <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>O'Brien-Fleming 5-look nominal bounds:</p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {results.obf_nominal_boundaries.map((bound, i) => (
-              <span key={i} className="rounded border px-1.5 py-0.5 text-xs tabular"
-                style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>{bound.toFixed(4)}</span>
-            ))}
-          </div>
-        </Card>
-
         <PowerCard results={results} />
       </div>
 
@@ -197,7 +187,7 @@ export default function LiveResults() {
         </div>
       </Card>
 
-      {selectedId && <LiveStream experimentId={selectedId} />}
+      <LiveStream key={results.experiment_id} experimentId={results.experiment_id} metric={results.metrics[0].label} />
     </div>
   );
 }

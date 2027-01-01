@@ -137,11 +137,32 @@ export interface Results {
   srm: SRM;
   metrics: MetricResult[]; // primary, then guardrails, then the rest
   always_valid_p: number;
-  obf_nominal_boundaries: number[];
   novelty: Novelty | null;
   power: EffectPower | null;
   bayesian: Bayesian;
   decision: Decision;
+}
+
+// The primary metric at the end of one day, with all data up to then.
+export interface DayReading {
+  day: number; // 1 = the first day
+  date: string;
+  n_users: number;
+  estimate: number;
+  ci_lower: number;
+  ci_upper: number;
+  p_value: number; // valid only on the planned last day
+  always_valid_p: number; // valid on every day
+}
+
+export interface Sequential {
+  metric: string;
+  alpha: number;
+  days: DayReading[];
+  looks: { day: number; boundary: number; p_value: number | null; crossed: boolean }[];
+  peeking_stop: number | null;
+  planned_stop: number | null;
+  always_valid_stop: number | null;
 }
 
 export interface TimeseriesPoint {
@@ -277,6 +298,7 @@ export const api = {
   transition: (id: string, action: "start" | "stop" | "archive") =>
     req<Experiment>(`/experiments/${id}/${action}`, { method: "POST" }),
   results: (id: string) => req<Results>(`/results/${id}`),
+  sequential: (id: string) => req<Sequential>(`/results/${id}/sequential`),
   timeseries: (id: string) => req<TimeseriesPoint[]>(`/experiments/${id}/timeseries`),
   causal: (id: string) => req<Causal>(`/causal/${id}`),
   interference: () => req<Interference>("/interference"),

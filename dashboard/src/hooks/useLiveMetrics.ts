@@ -1,20 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import { WS_BASE } from "../lib/api";
-
-export interface LiveTick {
-  day: number;
-  date: string;
-  control: { cumulative_mean_revenue: number; cumulative_conversion_rate: number };
-  treatment: { cumulative_mean_revenue: number; cumulative_conversion_rate: number };
-  cumulative_conversion_delta: number;
-  cumulative_revenue_delta: number;
-}
+import { WS_BASE, type DayReading } from "../lib/api";
 
 type Status = "idle" | "streaming" | "complete" | "error";
 
 // Replays an experiment day-by-day over the live-metrics WebSocket.
 export function useLiveMetrics(experimentId: string | null) {
-  const [ticks, setTicks] = useState<LiveTick[]>([]);
+  const [days, setDays] = useState<DayReading[]>([]);
   const [status, setStatus] = useState<Status>("idle");
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -27,7 +18,7 @@ export function useLiveMetrics(experimentId: string | null) {
     (delayMs = 250) => {
       if (!experimentId) return;
       stop();
-      setTicks([]);
+      setDays([]);
       setStatus("streaming");
       const ws = new WebSocket(
         `${WS_BASE}/ws/experiments/${experimentId}/live?delay_ms=${delayMs}`,
@@ -35,7 +26,7 @@ export function useLiveMetrics(experimentId: string | null) {
       wsRef.current = ws;
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
-        if (msg.type === "tick") setTicks((t) => [...t, msg as LiveTick]);
+        if (msg.type === "tick") setDays((d) => [...d, msg as DayReading]);
         else if (msg.type === "complete") { setStatus("complete"); ws.close(); }
         else if (msg.type === "error") { setStatus("error"); ws.close(); }
       };
@@ -44,5 +35,5 @@ export function useLiveMetrics(experimentId: string | null) {
     [experimentId, stop],
   );
 
-  return { ticks, status, start, stop };
+  return { days, status, start, stop };
 }

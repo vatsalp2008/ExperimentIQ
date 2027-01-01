@@ -6,7 +6,9 @@ disagree.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 import duckdb
@@ -28,22 +30,26 @@ class ExperimentConfig:
     guardrail_metrics: list[str]
     traffic_split: float
     min_effect: float
+    start_date: datetime | None = None
+    end_date: datetime | None = None
 
 
 def load_config(con: duckdb.DuckDBPyConnection, experiment_id: str) -> ExperimentConfig:
     row = con.execute(
-        "select primary_metric, guardrail_metrics, traffic_split, min_effect "
-        "from raw.experiments where experiment_id = ?",
+        "select primary_metric, guardrail_metrics, traffic_split, min_effect, "
+        "start_date, end_date from raw.experiments where experiment_id = ?",
         [experiment_id],
     ).fetchone()
     if row is None:
         raise ValueError(f"unknown experiment '{experiment_id}'")
-    primary, guardrails, split, min_effect = row
+    primary, guardrails, split, min_effect, start, end = row
     return ExperimentConfig(
         primary_metric=primary,
         guardrail_metrics=list(guardrails or []),
         traffic_split=split,
         min_effect=min_effect if min_effect is not None else DEFAULT_MIN_EFFECT,
+        start_date=start,
+        end_date=end,
     )
 
 
@@ -55,7 +61,6 @@ class AnalysisResult:
     srm: srm.SRMResult
     metrics: list[metrics.MetricResult]    # primary, then guardrails, then the rest
     always_valid_p: float                  # primary metric
-    obf_boundary: sequential.Boundary
     novelty: novelty.NoveltyResult | None  # primary metric
     bayesian: bayesian.BayesianResult
     power: power.EffectPower | None        # primary metric
@@ -120,7 +125,6 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         srm=srm_res,
         metrics=results,
         always_valid_p=sequential.always_valid_pvalue(*primary.values),
-        obf_boundary=sequential.obrien_fleming_boundary(n_looks=5, alpha=0.05),
         novelty=novelty_res,
         bayesian=bayesian.beta_binomial(
             control_successes=int(control.converted.sum()), control_n=len(control),
@@ -134,6 +138,103 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
             min_effect=config.min_effect,
             power=power_res,
             novelty=novelty_res,
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class DayReading:
+    """What the experiment showed at the end of one day, using all data up to then."""
+    day: int                      # 1 = the first day
+    date: date
+    n_users: int
+    estimate: float
+    ci_lower: float
+    ci_upper: float
+    p_value: float                # valid only if this was the planned last day
+    always_valid_p: float         # valid on every day
+
+
+@dataclass(frozen=True)
+class SequentialReadout:
+    """The primary metric day by day: when could the experiment have been stopped?"""
+    metric: metrics.Metric
+    alpha: float
+    days: list[DayReading]
+    looks: list[sequential.Look]
+
+    @property
+    def peeking_stop(self) -> int | None:
+        """First day a daily check for ``p < alpha`` would have stopped. Not valid."""
+        return next((d.day for d in self.days if d.p_value < self.alpha), None)
+
+    @property
+    def planned_stop(self) -> int | None:
+        """First planned look that crossed its O'Brien-Fleming bound."""
+        return next((look.day for look in self.looks if look.crossed), None)
+
+    @property
+    def always_valid_stop(self) -> int | None:
+        """First day the always-valid p-value was below ``alpha``."""
+        return next((d.day for d in self.days if d.always_valid_p < self.alpha), None)
+
+
+def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialReadout:
+    """Repeat the primary metric's test after every day of the experiment.
+
+    Each day uses every user's totals so far, so the last day is the same test as the
+    one in :func:`analyze_experiment`.
+    """
+    with read_conn() as con:
+        config = load_config(con, experiment_id)
+        totals = con.execute(
+            """
+            select
+                upto.event_date,
+                u.variant,
+                sum(u.sessions)                                  as sessions,
+                sum(u.pageviews)                                 as pageviews,
+                sum(u.clicks)                                    as clicks,
+                sum(u.purchases)                                 as purchases,
+                sum(u.revenue)                                   as revenue,
+                max(case when u.purchases > 0 then 1 else 0 end) as converted,
+                any_value(m.pre_exp_revenue)                     as pre_exp_revenue
+            from int_user_daily u
+            join experiment_metrics m using (experiment_id, user_id)
+            join (
+                select distinct event_date from int_user_daily where experiment_id = $id
+            ) upto on u.event_date <= upto.event_date
+            where u.experiment_id = $id
+            group by upto.event_date, u.variant, u.user_id
+            """,
+            {"id": experiment_id},
+        ).df()
+    if totals.empty:
+        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+
+    metric = metrics.get(config.primary_metric)
+    start = pd.Timestamp(config.start_date or totals.event_date.min()).normalize()
+    days = []
+    for as_of, users in totals.groupby("event_date"):
+        control, treatment = (users[users.variant == v] for v in ("control", "treatment"))
+        if min(len(control), len(treatment)) < 2:
+            continue
+        result = metrics.measure(metric, "primary", control, treatment)
+        if math.isnan(result.test.p_value):      # for example, nobody has bought yet
+            continue
+        days.append(DayReading(
+            day=(as_of - start).days + 1, date=as_of.date(), n_users=len(users),
+            estimate=result.test.estimate, ci_lower=result.test.ci_lower,
+            ci_upper=result.test.ci_upper, p_value=result.test.p_value,
+            always_valid_p=sequential.always_valid_pvalue(*result.values),
+        ))
+
+    alpha = 0.05
+    end = config.end_date or totals.event_date.max() + pd.Timedelta(days=1)
+    return SequentialReadout(
+        metric=metric, alpha=alpha, days=days,
+        looks=sequential.planned_looks(
+            {d.day: d.p_value for d in days}, max((end - start).days, 1), alpha=alpha
         ),
     )
 

@@ -59,6 +59,29 @@ def test_pocock_boundary_is_flat():
     assert np.allclose(b.z_boundaries, b.z_boundaries[0], atol=1e-6)
 
 
+def test_planned_looks_follow_the_plan_and_not_the_data_so_far():
+    """On day 9 of 21, two looks are done and three are still to come. Spreading five
+    looks over the nine days so far would make today a look on every day."""
+    looks = sequential.planned_looks({d: 0.001 for d in range(1, 10)}, planned_days=21)
+    assert [look.day for look in looks] == [4, 8, 13, 17, 21]
+    assert [look.p_value for look in looks] == [0.001, 0.001, None, None, None]
+    # 0.001 is not enough on day 4, is enough on day 8, and says nothing about day 13.
+    assert [look.crossed for look in looks] == [False, True, False, False, False]
+
+
+def test_a_look_on_a_quiet_day_uses_the_latest_reading():
+    looks = sequential.planned_looks({1: 0.9, 3: 0.5, 6: 0.01}, planned_days=10)
+    assert [(look.day, look.p_value) for look in looks] == [
+        (2, 0.9), (4, 0.5), (6, 0.01), (8, None), (10, None),
+    ]
+
+
+def test_a_short_experiment_gets_fewer_looks():
+    looks = sequential.planned_looks({1: 0.5, 2: 0.04, 3: 0.03}, planned_days=3)
+    assert [look.day for look in looks] == [1, 2, 3]
+    assert looks[-1].boundary == sequential.obrien_fleming_boundary(3).nominal_p_boundaries[-1]
+
+
 def test_always_valid_pvalue_not_significant_under_null():
     """Under the null the always-valid p-value should rarely dip below 0.05."""
     false_positives = 0

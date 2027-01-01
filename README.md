@@ -94,6 +94,10 @@ still holds.
   revenue; the 95% CI tightens from width 2.99 → 2.68 (equivalent to running the
   experiment ~1.25× longer, for free).
 - **SRM:** observed split 0.501 (p=0.77) → passes; arms comparable.
+- **Sequential testing:** checking daily for p < 0.05 would have stopped the
+  experiment on day 6. Of the five planned looks (O'Brien-Fleming), the one on day 17
+  is the first that allows stopping. The always-valid p-value, which may be checked on
+  any day, never drops below 0.05 (0.17 at the end).
 - **Novelty:** **possible** — the first-week effect is ~1.8× the later effect, but
   at this size that could be noise (p=0.18), so it is shown and does not block.
 - **Decision:** **keep running** — the gain is significant and no guardrail
@@ -161,13 +165,14 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | POST | `/experiments` | Create an experiment (status `draft`) |
 | POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
 | POST | `/experiments/{id}/data` | Simulate users and events, then rebuild the dbt models |
-| GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, sequential, novelty, verdict |
+| GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, novelty, verdict |
+| GET | `/results/{id}/sequential` | The primary metric after every day, against the planned interim looks |
 | GET | `/meta/metrics` · `/meta/scenarios` · `/meta/power` | Metrics an experiment can use · what can be simulated · sample-size calculator |
 | GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
 | GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | Stateless variant lookup (consistent hashing) |
-| WS | `/ws/experiments/{id}/live` | Streams cumulative metrics day-by-day |
+| WS | `/ws/experiments/{id}/live` | Replays the primary metric's effect and its interval, day by day |
 
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
 uses — so the API and CLI can never disagree.
@@ -187,8 +192,8 @@ make dashboard         # terminal B: Vite dev server (opens on :5173+)
 Panels: **Builder** (create experiments with their metrics and guardrails, generate
 data for them, lifecycle actions, power calculator),
 **Live Results** (the verdict with its checks, every metric by role on one shared
-scale, results with and without CUPED, sequential bounds, a power meter, a
-frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
+scale, results with and without CUPED, when the experiment could have been stopped, a
+power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
 novelty-decay curve, assignment balance over time), **Causal** (DiD, PSM with a
 covariate-balance chart, and Synthetic Control with a treated-vs-synthetic
 trajectory), **Interference** (cluster-randomization design effect + spillover

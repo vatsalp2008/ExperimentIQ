@@ -1,8 +1,10 @@
 -- One row per user per experiment per day: each user's activity on that day.
 --
 -- The daily building block. metric_timeseries averages it per variant, and the
--- sequential-testing readout adds it up to see what each user's totals were at
--- every interim look.
+-- sequential-testing readout adds it up to see what each user's totals were at the
+-- end of every day. The API reads it on every visit, so it is stored as a table.
+
+{{ config(materialized='table') }}
 
 select
     experiment_id,

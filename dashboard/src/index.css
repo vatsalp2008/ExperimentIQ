@@ -15,6 +15,7 @@
 
   --control: #2a78d6;     /* categorical slot 1 (blue) */
   --treatment: #eb6834;   /* categorical slot 2 (orange) */
+  --third: #6a4ce2;       /* violet: a series that is neither group */
 
   --good: #0ca30c;
   --warning: #fab219;

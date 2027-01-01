@@ -1,21 +1,13 @@
 import { Fragment } from "react";
 import type { MetricResult, MetricRole, TestResult } from "../lib/api";
 import { Badge } from "./ui";
-import { CHANGES, COLORS, fixed, formatP, signed } from "../lib/theme";
+import { CHANGES, COLORS, fixed, formatP, signed, ticksFor } from "../lib/theme";
 
 const GROUPS: { role: MetricRole; title: string; note: string }[] = [
   { role: "primary", title: "Primary metric", note: "decides the verdict" },
   { role: "guardrail", title: "Guardrails", note: "must not drop; p-values Bonferroni-corrected" },
   { role: "secondary", title: "Other metrics", note: "for information; p-values Benjamini-Hochberg-corrected" },
 ];
-
-// Clean tick steps for a percentage axis, at most five across the range.
-function ticksFor(lo: number, hi: number): number[] {
-  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) ?? 10;
-  const first = Math.floor(lo / step);
-  const last = Math.ceil(hi / step);
-  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
-}
 
 interface Scale { ticks: number[]; pos: (v: number) => string }
 

@@ -95,6 +95,39 @@ def _to_boundary(method: str, n_looks: int, alpha: float, z: np.ndarray) -> Boun
     )
 
 
+@dataclass(frozen=True)
+class Look:
+    """One planned interim look."""
+    day: int
+    boundary: float           # stop if the p-value is below this
+    p_value: float | None     # None: that day has not come yet
+
+    @property
+    def crossed(self) -> bool:
+        return self.p_value is not None and self.p_value < self.boundary
+
+
+def planned_looks(
+    p_by_day: dict[int, float], planned_days: int, n_looks: int = 5, alpha: float = 0.05
+) -> list[Look]:
+    """O'Brien-Fleming looks, spread evenly over the planned length of an experiment.
+
+    The days come from the plan and not from the data so far. Otherwise every new day
+    would move the looks, which is peeking again. ``p_by_day`` maps a day (1 = the
+    first) to the p-value of everything collected up to then.
+    """
+    days = sorted({max(1, round(planned_days * k / n_looks)) for k in range(1, n_looks + 1)})
+    bounds = obrien_fleming_boundary(len(days), alpha).nominal_p_boundaries
+
+    def reading(day: int) -> float | None:
+        if not p_by_day or day > max(p_by_day):
+            return None
+        # A day without activity changes nothing, so the latest p-value still holds.
+        return p_by_day.get(max((d for d in p_by_day if d <= day), default=-1))
+
+    return [Look(day, bound, reading(day)) for day, bound in zip(days, bounds, strict=True)]
+
+
 def always_valid_pvalue(
     control: np.ndarray,
     treatment: np.ndarray,
