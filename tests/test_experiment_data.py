@@ -1,5 +1,6 @@
 """Simulated data for new experiments: known effect in, right verdict out."""
 import multiprocessing
+import shutil
 import uuid
 from concurrent.futures import ProcessPoolExecutor
 
@@ -106,9 +107,14 @@ def test_the_demo_data_is_what_the_readme_was_measured_on():
 
 # --- Through the API, next to the demo experiment ----------------------------
 @pytest.fixture
-def client(warehouse):
+def client(warehouse, tmp_path, monkeypatch):
+    """The API on a copy of the demo warehouse. These tests load data into it, some
+    without rebuilding the models, and no other test may see that."""
     from api.main import app
 
+    path = tmp_path / "copy.duckdb"
+    shutil.copy(DUCKDB_PATH, path)
+    monkeypatch.setattr(db, "DUCKDB_PATH", path)
     return TestClient(app)
 
 
@@ -123,7 +129,7 @@ def new_experiment(client):
 
 def _raw_counts(experiment_id):
     """(assignments, covariates, events) of one experiment's users."""
-    with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
+    with db.read_conn() as con:
         return con.execute(
             "with u as (select user_id from raw.assignments where experiment_id = ?) "
             "select (from (select count(*) from u)), "
@@ -160,7 +166,7 @@ def test_generated_data_gives_results_and_leaves_the_demo_alone(client, new_expe
 
 
 def test_data_is_only_replaced_when_asked(client, new_experiment, monkeypatch):
-    monkeypatch.setattr(experiment_data, "run_dbt_build", lambda: None)   # raw layer only
+    monkeypatch.setattr(experiment_data, "run_dbt_build", lambda path: None)   # raw layer only
     url, small = f"/experiments/{new_experiment}/data", {"n_users": 1_000, "n_days": 7}
     demo = _raw_counts("exp_001")
     first = client.post(url, json=small).json()

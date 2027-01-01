@@ -17,7 +17,7 @@ from datetime import datetime, time, timedelta, timezone
 
 import duckdb
 
-from db import read_conn, write_conn
+import db
 from dbt_build import run_dbt_build
 from registry import record_version
 from simulator import scenarios
@@ -48,7 +48,7 @@ class LoadedData:
 def generate(experiment_id: str, scenario: str = "winner", **options) -> LoadedData:
     """:func:`load`, then rebuild the dbt models so the results can be read."""
     loaded = load(experiment_id, scenario, **options)
-    run_dbt_build()
+    run_dbt_build(db.DUCKDB_PATH)       # the one that load() wrote to
     return loaded
 
 
@@ -65,7 +65,7 @@ def load(
     The experiment runs for ``n_days`` from its start date. Without a start date it
     gets the most recent period that is complete. A draft becomes ``running``.
     """
-    with read_conn() as con:
+    with db.read_conn() as con:
         row = con.execute(
             "select primary_metric, guardrail_metrics, traffic_split, start_date "
             "from raw.experiments where experiment_id = ?",
@@ -90,7 +90,7 @@ def load(
     events = generate_events(users, assignments, cfg)
 
     end = start + timedelta(days=n_days)
-    with write_conn() as con:
+    with db.write_conn() as con:
         if replace:
             _delete(con, experiment_id)
         else:
