@@ -48,11 +48,11 @@ def insert(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame) -> int:
     """Append ``df`` to ``raw.<table>``. Returns the number of rows written."""
     if table not in _TABLE_COLUMNS:
         raise ValueError(f"unknown table: {table}")
-    ordered = df[_TABLE_COLUMNS[table]]  # KeyError here surfaces schema/df drift early
-    con.register("_incoming", ordered)
+    _incoming = df[_TABLE_COLUMNS[table]]  # KeyError here surfaces schema/df drift early
+    # DuckDB finds the DataFrame by its variable name. Registering it does the same, but
+    # DuckDB 2 refuses that while an earlier result on the connection is partly read.
     con.execute(f"INSERT INTO raw.{table} SELECT * FROM _incoming")
-    con.unregister("_incoming")
-    return len(ordered)
+    return len(_incoming)
 
 
 class EventSink(ABC):
