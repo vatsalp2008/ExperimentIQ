@@ -1,0 +1,91 @@
+"""The assignment service: which group of an experiment is this user in?
+
+    make up             # Postgres and Redis
+    make assignments    # http://localhost:8001/docs
+
+Ask before showing the user anything. The first request decides, and every later one
+gets the same answer. After any error, show the control version: nothing was written
+down, so the user is not part of the experiment.
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StringConstraints
+
+from assignment_service import settings
+from assignment_service.log import AssignmentLog, LogUnavailable
+from assignment_service.models import Variant
+from db import WarehouseUnavailable
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    with AssignmentLog() as app.state.log:
+        yield
+
+
+app = FastAPI(
+    title="ExperimentIQ assignment service",
+    description="Decides once which group a user is in, and remembers it.",
+    lifespan=_lifespan,
+)
+
+
+def _open_log(request: Request) -> AssignmentLog:
+    return request.app.state.log
+
+
+Log = Annotated[AssignmentLog, Depends(_open_log)]
+Id = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,128}$")]
+
+
+class AssignmentRequest(BaseModel):
+    experiment_id: Id
+    user_id: Id
+
+
+class AssignmentOut(BaseModel):
+    experiment_id: str
+    user_id: str
+    variant: Variant
+    assigned_at: datetime
+
+
+@app.post("/assignments", response_model=AssignmentOut, responses={201: {"model": AssignmentOut}})
+def assign(req: AssignmentRequest, response: Response, log: Log):
+    """The user's group in a running experiment. 201 if this request decided it."""
+    found = settings.get(req.experiment_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="experiment not found")
+    if found.status != "running":
+        raise HTTPException(status_code=409, detail=f"the experiment is {found.status}, not running")
+    assignment, is_new = log.assign(req.experiment_id, req.user_id, found.traffic_split)
+    if is_new:
+        response.status_code = 201
+    return assignment
+
+
+@app.get("/assignments/{experiment_id}/{user_id}", response_model=AssignmentOut)
+def look_up(experiment_id: Id, user_id: Id, log: Log):
+    """What was decided for this user, also after the experiment has ended."""
+    assignment = log.find(experiment_id, user_id)
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="this user was never assigned")
+    return assignment
+
+
+@app.get("/health")
+def health(log: Log):
+    """Assigning needs Postgres. Without Redis it is only slower."""
+    return {"status": "ok", "postgres": log.is_up(), "redis": settings.cache_is_up()}
+
+
+@app.exception_handler(LogUnavailable)
+@app.exception_handler(WarehouseUnavailable)
+def unavailable(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(error)})

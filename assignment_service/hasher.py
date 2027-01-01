@@ -3,8 +3,9 @@
 Why consistent hashing (not random.random()):
     - Deterministic: the same (experiment_id, user_id) always maps to the same
       bucket, so a user never flips variants across sessions or service restarts.
-    - Stateless: no assignment table lookup needed to stay consistent; any node
-      computes the same answer. This is how Airbnb/Statsig-style assignment works.
+      Only a new traffic split can do that, which is why log.py keeps every answer.
+    - Stateless: any node computes the same answer without asking another one. This
+      is how Airbnb/Statsig-style assignment works.
     - Independent per experiment: salting the hash with experiment_id means a
       user's bucket in one experiment is uncorrelated with another (avoids
       carryover bias when a user is in many experiments).

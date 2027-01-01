@@ -14,6 +14,14 @@ ROOT = Path(__file__).resolve().parent
 # Local DuckDB warehouse. Overridable via env for dbt/CI.
 DUCKDB_PATH = Path(os.environ.get("EXPERIMENTIQ_DUCKDB", ROOT / "experimentiq.duckdb"))
 
+# Optional services, at the addresses `make up` gives them. The password protects
+# nothing: the database only listens on this computer.
+POSTGRES_URL = os.environ.get(
+    "EXPERIMENTIQ_POSTGRES_URL",
+    "postgresql://experimentiq:experimentiq@127.0.0.1:5433/experimentiq",
+)
+REDIS_URL = os.environ.get("EXPERIMENTIQ_REDIS_URL", "redis://127.0.0.1:6380/0")
+
 # Schemas
 RAW_SCHEMA = "raw"
 

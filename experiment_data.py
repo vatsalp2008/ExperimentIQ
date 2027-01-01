@@ -19,7 +19,7 @@ import duckdb
 
 import db
 from dbt_build import run_dbt_build
-from registry import record_version
+from registry import experiment_change, record_version
 from simulator import scenarios
 from simulator.ecommerce_simulator import SimConfig, build_assignments, generate_events
 from simulator.sink import insert
@@ -90,7 +90,7 @@ def load(
     events = generate_events(users, assignments, cfg)
 
     end = start + timedelta(days=n_days)
-    with db.write_conn() as con:
+    with experiment_change(experiment_id) as con:
         if replace:
             _delete(con, experiment_id)
         else:

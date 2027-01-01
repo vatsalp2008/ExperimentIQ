@@ -10,7 +10,8 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark causal-demo power test demo \
-        api up down kafka-seed kafka-produce kafka-consume kafka-roundtrip \
+        api up down assignments sync-assignments \
+        kafka-seed kafka-produce kafka-consume kafka-roundtrip \
         dashboard dashboard-install
 
 help:  ## Show available commands
@@ -61,14 +62,22 @@ demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
 api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
 
-# --- Kafka streaming ----------------------------------------------------------
-up:  ## Start the Kafka broker and wait until it is ready
+# --- Optional services (Docker) -----------------------------------------------
+up:  ## Start Kafka, Postgres and Redis, and wait until they are ready
 	docker compose up -d --wait
-	@echo "Kafka is ready on localhost:9092. Next: make kafka-roundtrip"
+	@echo "Ready. Next: make kafka-roundtrip, or make assignments"
 
-down:  ## Stop and remove the Kafka broker
+down:  ## Stop and remove them (the assignment log is kept)
 	docker compose down
 
+# --- Assignment service -------------------------------------------------------
+assignments:  ## Start the assignment service (http://localhost:8001/docs)
+	$(VENV)/bin/uvicorn assignment_service.main:app --port 8001
+
+sync-assignments:  ## Copy the service's assignment log into the warehouse
+	$(PY) cli.py sync-assignments
+
+# --- Kafka streaming ----------------------------------------------------------
 kafka-seed:  ## Seed dimension tables into DuckDB (before produce/consume)
 	$(PY) cli.py kafka-seed
 

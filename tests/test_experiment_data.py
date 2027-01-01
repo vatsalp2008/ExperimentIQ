@@ -1,6 +1,5 @@
 """Simulated data for new experiments: known effect in, right verdict out."""
 import multiprocessing
-import shutil
 import uuid
 from concurrent.futures import ProcessPoolExecutor
 
@@ -14,7 +13,7 @@ import benchmark
 import cli
 import db
 import experiment_data
-from config import DUCKDB_PATH, ROOT
+from config import ROOT
 from dbt_build import run_dbt_build
 from simulator import scenarios
 from simulator.ecommerce_simulator import SimConfig, build_assignments, generate_events
@@ -109,14 +108,9 @@ def test_the_demo_data_is_what_the_readme_was_measured_on():
 
 # --- Through the API, next to the demo experiment ----------------------------
 @pytest.fixture
-def client(warehouse, tmp_path, monkeypatch):
-    """The API on a copy of the demo warehouse. These tests load data into it, some
-    without rebuilding the models, and no other test may see that."""
+def client(warehouse_copy):
     from api.main import app
 
-    path = tmp_path / "copy.duckdb"
-    shutil.copy(DUCKDB_PATH, path)
-    monkeypatch.setattr(db, "DUCKDB_PATH", path)
     return TestClient(app)
 
 

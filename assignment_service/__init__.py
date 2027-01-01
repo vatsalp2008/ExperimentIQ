@@ -1,5 +1,9 @@
-"""Experiment assignment: consistent hashing + eligibility rules.
+"""Which group of an experiment is a user in?
 
-The FastAPI microservice wrapper is a later phase; the correctness-critical core
-(deterministic hashing, eligibility) lives here and is unit-tested.
+    hasher.py        picks the group: a pure function of user, experiment and split
+    log.py           remembers it in Postgres, so that it never changes again
+    settings.py      the experiment's status and split, cached in Redis
+    main.py          the HTTP service (`make assignments`)
+    sync.py          copies the log into the warehouse for the analysis
+    eligibility.py   targeting rules; no experiment uses them yet
 """

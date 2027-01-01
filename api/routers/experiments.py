@@ -7,9 +7,9 @@ import experiment_data
 from api.schemas import (
     DataLoadedOut, DataRequest, ExperimentCreate, ExperimentOut, TimeseriesPoint,
 )
-from db import marts_exist, read_conn, write_conn
+from db import marts_exist, read_conn
 from dbt_build import DbtBuildError
-from registry import record_version
+from registry import experiment_change, record_version
 from stats_engine import metrics
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
@@ -58,7 +58,7 @@ def get_experiment(experiment_id: str):
 
 @router.post("", response_model=ExperimentOut, status_code=201)
 def create_experiment(payload: ExperimentCreate):
-    with write_conn() as con:
+    with experiment_change(payload.experiment_id) as con:
         exists = con.execute(
             "select 1 from raw.experiments where experiment_id = ?",
             [payload.experiment_id],
@@ -129,7 +129,7 @@ _TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "archived"}
 def transition(experiment_id: str, action: str):
     if action not in _TRANSITIONS:
         raise HTTPException(status_code=400, detail=f"unknown action '{action}'")
-    with write_conn() as con:
+    with experiment_change(experiment_id) as con:
         found = con.execute(
             "select 1 from raw.experiments where experiment_id = ?", [experiment_id]
         ).fetchone()

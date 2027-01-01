@@ -1,11 +1,12 @@
 """ExperimentIQ command-line interface.
 
-    python cli.py seed            # simulate events -> DuckDB raw layer
-    python cli.py run-experiment  # full statistical readout for the demo experiment
-    python cli.py generate-data   # simulated data for an experiment you created
-    python cli.py sql-benchmark   # naive vs. mart query timing
-    python cli.py causal-demo     # DiD + PSM on the warehouse
-    python cli.py power           # sample-size calculator
+    python cli.py seed              # simulate events -> DuckDB raw layer
+    python cli.py run-experiment    # full statistical readout for the demo experiment
+    python cli.py generate-data     # simulated data for an experiment you created
+    python cli.py sql-benchmark     # naive vs. mart query timing
+    python cli.py sync-assignments  # Postgres assignment log -> warehouse
+    python cli.py causal-demo       # DiD + PSM on the warehouse
+    python cli.py power             # sample-size calculator
 """
 from __future__ import annotations
 
@@ -281,6 +282,22 @@ def sql_benchmark(experiment_id: str = DEMO_EXPERIMENT_ID, runs: int = 5):
         "[dim]Both queries return the same rows. dbt does the cleaning, joining and "
         "per-user totals once, so every later read only scans a small table.[/]"
     )
+
+
+@app.command("sync-assignments")
+def sync_assignments():
+    """Copy the assignment service's log (Postgres) into the warehouse."""
+    from assignment_service.log import LogUnavailable
+    from assignment_service.sync import copy_to_warehouse
+
+    try:
+        n = copy_to_warehouse()
+    except LogUnavailable as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+    console.print(f"[green]Copied[/] {n:,} new assignments into raw.assignments.")
+    if n:
+        console.print("Next: [bold]make dbt-build[/]")
 
 
 @app.command("causal-demo")

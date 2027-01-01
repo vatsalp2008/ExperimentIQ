@@ -245,7 +245,7 @@ function AssignmentLookup() {
   }
 
   return (
-    <Card title="Assignment lookup" subtitle="Which variant is a user in? Computed by consistent hashing — no stored table">
+    <Card title="Assignment lookup" subtitle="Which variant is a user in? For somebody new: which one would they get?">
       <div className="flex gap-2">
         <input {...inputProps} aria-label="User id" value={userId} onChange={(e) => setUserId(e.target.value)} />
         <Button onClick={lookup}>Look up</Button>
@@ -259,6 +259,7 @@ function AssignmentLookup() {
             <tr className="text-left text-xs" style={{ color: "var(--text-muted)" }}>
               <th className="pb-1 font-normal">Experiment</th>
               <th className="pb-1 font-normal">Variant</th>
+              <th className="pb-1 font-normal">Assigned</th>
               <th className="pb-1 text-right font-normal">Bucket</th>
             </tr>
           </thead>
@@ -267,12 +268,16 @@ function AssignmentLookup() {
               <tr key={a.experiment_id}>
                 <td className="py-1" style={{ color: "var(--text-primary)" }}>{a.experiment_id}</td>
                 <td className="py-1"><Badge color={variantColor(a.variant)}>{a.variant}</Badge></td>
+                <td className="py-1 tabular" style={{ color: "var(--text-secondary)" }}>{a.assigned_at?.slice(0, 10) ?? "not yet"}</td>
                 <td className="py-1 text-right tabular" style={{ color: "var(--text-secondary)" }}>{a.bucket.toFixed(4)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ))}
+      <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
+        Users assigned by the assignment service show up here after <code>make sync-assignments</code>.
+      </p>
     </Card>
   );
 }

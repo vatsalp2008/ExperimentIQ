@@ -1,7 +1,6 @@
-"""Experiment registry: versioned experiment definitions + stateless assignment
-lookup. Lets downstream teams query which experiments are running, how a
-definition evolved, and what variant a given user is in — the variant is
-*computed* on demand via consistent hashing, so no assignment table is needed.
+"""Experiment registry: versioned experiment definitions + assignment lookup. Lets
+downstream teams query which experiments are running, how a definition evolved, and
+what variant a given user is in.
 """
 from __future__ import annotations
 
@@ -11,8 +10,8 @@ from api.schemas import (
     AssignmentLookup, ExperimentVersion, UserAssignments, VersionPublish,
 )
 from assignment_service.hasher import assign_variant, bucket
-from db import read_conn, write_conn
-from registry import CONFIG_FIELDS, record_version
+from db import read_conn
+from registry import CONFIG_FIELDS, experiment_change, record_version
 
 router = APIRouter(tags=["registry"])
 
@@ -62,7 +61,7 @@ def publish_version(experiment_id: str, payload: VersionPublish):
     """Publish a new version: apply the changed fields to the current definition and
     append it to the history. A change that changes nothing is rejected."""
     changes = payload.model_dump(exclude_none=True)
-    with write_conn() as con:
+    with experiment_change(experiment_id) as con:
         exists = con.execute(
             "select 1 from raw.experiments where experiment_id = ?", [experiment_id]
         ).fetchone()
@@ -79,40 +78,42 @@ def publish_version(experiment_id: str, payload: VersionPublish):
         return _latest_versions(con, "where experiment_id = ?", [experiment_id])[0]
 
 
-# --- Stateless assignment lookup ---------------------------------------------
-def _lookup(experiment_id: str, user_id: str, traffic_split: float) -> AssignmentLookup:
-    return AssignmentLookup(
-        experiment_id=experiment_id,
-        user_id=user_id,
-        variant=assign_variant(experiment_id, user_id, traffic_split),
-        bucket=round(bucket(experiment_id, user_id), 6),
-        traffic_split=traffic_split,
-        eligible=True,
-    )
+# --- Assignment lookup -------------------------------------------------------
+def _look_up(user_id: str, where: str, value: str) -> list[AssignmentLookup]:
+    """The variant a user was given. Somebody who has none yet gets the variant the
+    hash would pick now. For an assigned user the hash proves nothing: it would say
+    something else after the traffic split has changed."""
+    with read_conn() as con:
+        rows = con.execute(
+            "select e.experiment_id, e.traffic_split, "
+            "       arg_min(a.variant, a.assigned_at), min(a.assigned_at) "
+            "from raw.experiments e left join raw.assignments a "
+            "  on a.experiment_id = e.experiment_id and a.user_id = ? "
+            f"where {where} = ? group by all order by 1",
+            [user_id, value],
+        ).fetchall()
+    return [
+        AssignmentLookup(
+            experiment_id=experiment_id, user_id=user_id,
+            variant=variant or assign_variant(experiment_id, user_id, split),
+            assigned_at=assigned_at, bucket=round(bucket(experiment_id, user_id), 6),
+            traffic_split=split, eligible=True,
+        )
+        for experiment_id, split, variant, assigned_at in rows
+    ]
 
 
 @router.get("/assign/{experiment_id}/{user_id}", response_model=AssignmentLookup)
 def assign(experiment_id: str, user_id: str):
-    """Which variant is this user in? Computed via consistent hashing — the same
-    (experiment, user) always maps to the same variant, no storage required."""
-    with read_conn() as con:
-        row = con.execute(
-            "select traffic_split from raw.experiments where experiment_id = ?",
-            [experiment_id],
-        ).fetchone()
-    if row is None:
+    """Which variant is this user in, or would they get? This only looks: the
+    assignment service (``assignment_service/main.py``) is what assigns users."""
+    found = _look_up(user_id, "e.experiment_id", experiment_id)
+    if not found:
         raise HTTPException(status_code=404, detail="experiment not found")
-    return _lookup(experiment_id, user_id, row[0])
+    return found[0]
 
 
 @router.get("/users/{user_id}/assignments", response_model=UserAssignments)
 def user_assignments(user_id: str):
-    """Every running experiment this user is in, with their variant."""
-    with read_conn() as con:
-        rows = con.execute(
-            "select experiment_id, traffic_split from raw.experiments where status = 'running' order by experiment_id"
-        ).fetchall()
-    return UserAssignments(
-        user_id=user_id,
-        assignments=[_lookup(eid, user_id, split) for eid, split in rows],
-    )
+    """Every running experiment, with the variant this user has or would get."""
+    return UserAssignments(user_id=user_id, assignments=_look_up(user_id, "e.status", "running"))

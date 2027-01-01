@@ -280,7 +280,8 @@ class AssignmentLookup(BaseModel):
     experiment_id: str
     user_id: str
     variant: str
-    bucket: float          # the user's hash bucket in [0, 1)
+    assigned_at: datetime | None    # None: not assigned yet, this is what they would get
+    bucket: float                   # the user's hash bucket in [0, 1)
     traffic_split: float
     eligible: bool
 

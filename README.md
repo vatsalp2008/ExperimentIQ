@@ -9,9 +9,10 @@ CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method rati
 metrics, novelty detection, and causal inference (DiD + PSM).
 
 > **Status:** works end to end — simulator → DuckDB (directly, or streamed through
-> Kafka) → dbt → statistics → API and six-panel dashboard. DuckDB is the only
-> warehouse; there is no Snowflake deployment. Deliberate differences from the
-> original spec are listed in [ADR-008](docs/ADR-008-phase1-deviations.md).
+> Kafka) → dbt → statistics → API and six-panel dashboard, plus an assignment service
+> on Postgres and Redis. Everything except Kafka and that service runs on DuckDB alone.
+> DuckDB is the only warehouse; there is no Snowflake deployment. Deliberate differences
+> from the original spec are listed in [ADR-008](docs/ADR-008-phase1-deviations.md).
 
 ---
 
@@ -19,10 +20,12 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 
 ```
 [Event Simulator] ── pluggable EventSink ──► [DuckDB raw layer]
-  100k-scale users, funnel, treatment lift,        raw.events / assignments /
-  novelty decay, seasonality, bots, late arrivals   experiments / user_covariates
-                                                          │
-                                                          ▼
+  100k-scale users, funnel, treatment lift,   ▲    raw.events / assignments /
+  novelty decay, seasonality, bots, late      │     experiments / user_covariates
+  arrivals                                    │           │
+                                              │           │
+[Assignment service] ── sync-assignments ─────┘           │
+  log in Postgres, settings cached in Redis               ▼
                                               [dbt transformation layer]
                                               staging → intermediate → marts
                                               (13 models, 21 data tests)
@@ -37,7 +40,9 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 
 The event transport is an `EventSink` interface; the default `DuckDBSink` loads
 straight into DuckDB (zero infra), and `KafkaSink` streams the same events through
-a Kafka topic instead.
+a Kafka topic instead. The simulator assigns its own users; the
+[assignment service](#assignment-service) does it for an app, and its log is copied
+into the same raw table.
 
 ---
 
@@ -64,8 +69,8 @@ a Kafka topic instead.
 
 Every method with a trusted reference is validated against it (scipy /
 statsmodels) in `tests/`. Tests build their own temporary warehouse, so they never
-touch yours. CI runs the whole suite on every push, including the dbt build and a
-live Kafka broker.
+touch yours. CI runs the whole suite on every push, including the dbt build, with
+live Kafka, Postgres and Redis.
 
 ---
 
@@ -175,7 +180,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/benchmark/{id}` | One question asked of the raw events and of the mart, timed |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
-| GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | Stateless variant lookup (consistent hashing) |
+| GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | The variant a user has, or would get. It only looks; the [assignment service](#assignment-service) assigns |
 | WS | `/ws/experiments/{id}/live` | Replays the primary metric's effect and its interval, day by day |
 
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
@@ -204,6 +209,41 @@ chart, and Synthetic Control with a treated-vs-synthetic trajectory), **Interfer
 scatter), and **SQL Explorer** (read-only queries against DuckDB with ready-made ones to
 start from, the query plan, and raw events timed against the mart).
 
+## Assignment service
+
+Decides which group of an experiment a user is in, and remembers it.
+
+```bash
+make up                # Postgres and Redis (and Kafka), in Docker
+make assignments       # http://localhost:8001/docs
+make sync-assignments  # copy the assignments into the warehouse
+```
+
+An app asks before it shows the user anything:
+
+```bash
+curl -X POST localhost:8001/assignments -H 'content-type: application/json' \
+     -d '{"experiment_id": "exp_001", "user_id": "alice"}'
+# {"experiment_id":"exp_001","user_id":"alice","variant":"control","assigned_at":"…"}
+```
+
+The first request picks the group by hashing and writes it down in Postgres. Every
+later one gets the same answer, also after the traffic split has changed. With the hash
+alone, going from 50% to 30% would move a fifth of all users to the other group in the
+middle of the experiment. The database allows one row per user and experiment: 200
+simultaneous requests for the same new user got one answer and left one row.
+
+Only a running experiment takes new users. After any error, show the control version:
+the user was not written down, so they are not part of the experiment.
+
+Redis keeps each experiment's status and split, and is cleared when they change. It is
+optional, but without it an answer takes 9 ms instead of 1 ms, and while dbt rebuilds
+the models it takes until dbt is done. [ADR-014](docs/ADR-014-assignment-service.md) has
+the reasons and the limits.
+
+Postgres and Redis use the ports 5433 and 6380, so they don't get in the way of your
+own. `make down` removes the containers and keeps the assignments.
+
 ## Kafka streaming
 
 The event transport is pluggable: the default `DuckDBSink` writes straight to the
@@ -211,13 +251,13 @@ warehouse, and `KafkaSink` publishes the event stream to a Kafka topic instead.
 A single-broker **KRaft** Kafka runs via Docker Compose (no ZooKeeper).
 
 ```bash
-make up                # start the Kafka broker (localhost:9092)
+make up                # start the services and wait for them (Kafka: localhost:9092)
 make kafka-roundtrip   # seed dims → produce events → consume → DuckDB (one shot)
 # or, the "real" two-terminal streaming flow:
 make kafka-seed        # dimension tables → DuckDB
 make kafka-consume     # terminal A: drain the topic into DuckDB
 make kafka-produce     # terminal B: stream events to the topic
-make down              # stop the broker
+make down              # stop the services
 ```
 
 The streamed data flows through the *same* dbt models and statistical engine, so
@@ -227,8 +267,8 @@ every column comes back unchanged.
 
 ## Quick start
 
-Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)) and Docker
-(for the optional Kafka path).
+Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)), and Docker only
+for Kafka and the assignment service.
 
 ```bash
 make install          # venv + dependencies
@@ -255,16 +295,16 @@ make dbt-docs         # lineage graph
 ```
 experimentiq/
 ├── simulator/            # user profiles, funnel simulator, scenarios, pluggable sink, kafka_io
-├── docker-compose.yml    # single-broker Kafka (KRaft) for the streaming path
-├── assignment_service/   # consistent-hashing assignment + eligibility rules
+├── docker-compose.yml    # the optional services: Kafka, Postgres, Redis
+├── assignment_service/   # who is in which group: hashing, log in Postgres, cache in Redis
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
 ├── stats_engine/         # the statistical core (+ causal/)
 ├── api/                  # FastAPI backend: routers/, ws/, schemas
 ├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
-├── tests/                # oracle-checked pytest suite (stats + API + Kafka)
-├── .github/workflows/    # CI: tests, dbt build, Kafka, dashboard lint + build
+├── tests/                # oracle-checked pytest suite (stats, API, services)
+├── .github/workflows/    # CI: tests with all services, dbt build, dashboard lint + build
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
@@ -295,6 +335,7 @@ experimentiq/
 11. [Interference: cluster randomization + spillover](docs/ADR-011-interference.md)
 12. [Experiment registry: versioning + stateless assignment](docs/ADR-012-experiment-registry.md)
 13. [One ship decision, with reasons](docs/ADR-013-ship-decision.md)
+14. [The first assignment is written down and stays](docs/ADR-014-assignment-service.md)
 
 ---
 

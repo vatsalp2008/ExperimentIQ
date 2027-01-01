@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import db
+from assignment_service.hasher import bucket
 from stats_engine.sequential import obrien_fleming_boundary
 
 
@@ -341,6 +342,22 @@ def test_user_assignments_across_running_experiments(client):
     body = r.json()
     assert body["user_id"] == "user_0000042"
     assert any(a["experiment_id"] == "exp_001" for a in body["assignments"])
+
+
+def test_the_lookup_says_what_an_assigned_user_really_got(client, warehouse_copy):
+    """Regression: it always computed the variant from the current split, and so named
+    the wrong group for everybody the split had moved since."""
+    with db.read_conn() as con:
+        users = [u for (u,) in con.execute("select user_id from raw.assignments").fetchall()]
+    moved = next(u for u in users if 0.3 <= bucket("exp_001", u) < 0.5)
+    newcomer = next(u for u in map("new_{}".format, range(99)) if 0.3 <= bucket("exp_001", u) < 0.5)
+    r = client.post("/registry/experiments/exp_001/versions", json={"traffic_split": 0.3})
+    assert r.status_code == 201
+
+    assigned, not_yet = (client.get(f"/assign/exp_001/{u}").json() for u in (moved, newcomer))
+    assert assigned["variant"] == "treatment" and assigned["assigned_at"] == "2026-06-01T00:00:00"
+    assert not_yet["variant"] == "control" and not_yet["assigned_at"] is None
+    assert assigned in client.get(f"/users/{moved}/assignments").json()["assignments"]
 
 
 def test_live_metrics_ws(client):

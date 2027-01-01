@@ -1,15 +1,20 @@
-"""Shared fixtures. Tests NEVER touch the developer's own warehouse.
+"""Shared fixtures. Tests NEVER touch the developer's own data.
 
-``config.DUCKDB_PATH`` is read once at import time, so the environment variable
-has to be set here, before pytest imports any test module.
+``config.py`` reads these environment variables once, at import time, so they have to
+be set here, before pytest imports any test module.
 """
 import os
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="experimentiq-tests-"))
 os.environ["EXPERIMENTIQ_DUCKDB"] = str(_TMP / "test.duckdb")
+_POSTGRES = "postgresql://experimentiq:experimentiq@127.0.0.1:5433/"
+_TEST_DATABASE = f"test_{uuid.uuid4().hex[:12]}"
+os.environ["EXPERIMENTIQ_POSTGRES_URL"] = _POSTGRES + _TEST_DATABASE
+os.environ["EXPERIMENTIQ_REDIS_URL"] = "redis://127.0.0.1:6380/15"
 
 import duckdb  # noqa: E402
 import numpy as np  # noqa: E402
@@ -49,6 +54,28 @@ def kafka():
     _require("Kafka", kafka_io.broker_reachable(timeout=3))
 
 
+@pytest.fixture
+def postgres():
+    """An empty database, for one test."""
+    import psycopg
+
+    try:
+        admin = psycopg.connect(_POSTGRES + "experimentiq", autocommit=True, connect_timeout=2)
+    except psycopg.OperationalError:
+        _require("Postgres", False)
+    with admin:
+        admin.execute(f"create database {_TEST_DATABASE}")
+        yield
+        admin.execute(f"drop database {_TEST_DATABASE} with (force)")
+
+
+@pytest.fixture
+def redis_server():
+    from assignment_service import settings
+
+    _require("Redis", settings.cache_is_up())
+
+
 @pytest.fixture(scope="session")
 def warehouse():
     """The demo experiment, simulated and built by dbt into a temporary DuckDB."""
@@ -71,6 +98,18 @@ def warehouse():
     sink.close()
 
     run_dbt_build(DUCKDB_PATH, work_dir=_TMP)
+
+
+@pytest.fixture
+def warehouse_copy(warehouse, tmp_path, monkeypatch):
+    """The same warehouse again, for a test that changes its data. Some do so without
+    rebuilding the models, and no other test may see that."""
+    import db
+
+    path = tmp_path / DUCKDB_PATH.name      # dbt's views only work under this name
+    shutil.copy(DUCKDB_PATH, path)
+    monkeypatch.setattr(db, "DUCKDB_PATH", path)
+    return path
 
 
 @pytest.fixture

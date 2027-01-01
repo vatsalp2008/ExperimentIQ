@@ -255,6 +255,7 @@ export interface AssignmentLookup {
   experiment_id: string;
   user_id: string;
   variant: string;
+  assigned_at: string | null; // null: not assigned yet, this is what they would get
   bucket: number;
   traffic_split: number;
   eligible: boolean;

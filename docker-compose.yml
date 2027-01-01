@@ -1,14 +1,15 @@
-# Single-broker Apache Kafka in KRaft mode (no ZooKeeper).
-# Just enough to demonstrate the streaming path locally: the simulator publishes
-# events to the `raw-events` topic and a consumer loads them into DuckDB.
+# The optional services. Everything else runs on DuckDB alone.
 #
-#   make up      # start the broker
-#   make down    # stop + remove it
+#   make up      # start them and wait until they are ready
+#   make down    # stop + remove them (the assignment log is kept)
 #
-# The broker advertises localhost:9092 so host processes (producer/consumer)
-# connect without extra networking.
+# Postgres and Redis use other ports than their defaults, so they don't clash with
+# an installation of your own. They listen on this computer only.
 
 services:
+  # A single broker in KRaft mode (no ZooKeeper): the simulator publishes events to
+  # the `raw-events` topic and a consumer loads them into DuckDB. It advertises
+  # localhost:9092, so programs on the host connect without extra networking.
   kafka:
     image: apache/kafka:3.8.1
     container_name: experimentiq-kafka
@@ -30,3 +31,38 @@ services:
       interval: 10s
       timeout: 10s
       retries: 10
+
+  # The assignment log: who is in which group of which experiment.
+  postgres:
+    image: postgres:16-alpine
+    container_name: experimentiq-postgres
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: experimentiq
+      POSTGRES_PASSWORD: experimentiq
+      POSTGRES_DB: experimentiq
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while it sets itself up, Postgres answers on its local socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U experimentiq"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # A cache for experiment settings. Losing it costs nothing, so it is never saved.
+  redis:
+    image: redis:7-alpine
+    container_name: experimentiq-redis
+    command: redis-server --save "" --appendonly no
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres-data:

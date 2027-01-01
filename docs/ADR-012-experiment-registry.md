@@ -1,6 +1,8 @@
 # ADR-012: Experiment registry — versioned definitions + stateless assignment API
 
-**Status:** Accepted
+**Status:** Accepted. The registry still works this way. The assignment part was
+replaced by [ADR-014](ADR-014-assignment-service.md): a changed traffic split moves users
+to the other group unless their first assignment is stored.
 
 ## Context
 Downstream teams need to answer two operational questions without reading the
