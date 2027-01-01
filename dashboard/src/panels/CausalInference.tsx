@@ -7,10 +7,11 @@ import { api, type Causal } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Card, Empty, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
+import { NoResults } from "../components/NoResults";
 import { COLORS, axisProps, gridProps } from "../lib/theme";
 
 export default function CausalInference() {
-  const selectedId = useStore((s) => s.selectedId);
+  const { selectedId, results } = useStore();
   const [causal, setCausal] = useState<Causal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -26,6 +27,7 @@ export default function CausalInference() {
       .finally(() => setLoading(false));
   }, [selectedId]);
 
+  if (!results) return <NoResults />;
   if (loading) return <Empty>Estimating DiD &amp; PSM…</Empty>;
   if (error) return <Empty>Causal analysis unavailable: {error}</Empty>;
   if (!causal) return <Empty>Select an experiment to run causal analysis.</Empty>;

@@ -3,9 +3,10 @@
 Generates a realistic conversion funnel (pageview -> click -> add_to_cart ->
 purchase) for a two-arm experiment, with:
 
-* a **true treatment lift** on each funnel stage and on average revenue;
-* a **novelty effect** -- the observed lift starts at ~2x the true lift on day 0
-  and decays to the true lift by ~day 14 (so the novelty detector has something
+* a **known treatment effect** (:class:`Effect`) on clicks, purchases, order value
+  and pageviews; see scenarios.py for ready-made ones;
+* a **novelty effect** -- in the demo the observed lift starts at ~2x the lasting
+  lift on day 0 and decays to it by ~day 14 (so the novelty detector has something
   to find, and so naive week-1 conclusions would over-state the effect);
 * **weekend seasonality** (more active users on weekends);
 * **bot traffic** (~2% of user-days, filtered out in dbt staging);
@@ -31,26 +32,34 @@ import pandas as pd
 from assignment_service.hasher import assign_variant
 from config import DEFAULT_MIN_EFFECT
 
-# Absolute session-level stage-reach probabilities (from the project spec).
-FUNNEL_RATES = {
-    "control": {
-        "click": 0.12,
-        "cart": 0.08,
-        "purchase": 0.03,
-        "avg_revenue": 45.00,
-    },
-    "treatment": {
-        "click": 0.134,   # +11.7% relative lift -- detectable but realistic
-        "cart": 0.088,
-        "purchase": 0.033,
-        "avg_revenue": 47.25,
-    },
-}
+# Behaviour without treatment: the probability that a session reaches each funnel
+# stage, and the average order value (from the project spec).
+FUNNEL_RATES = {"click": 0.12, "cart": 0.08, "purchase": 0.03}
+AVG_ORDER_VALUE = 45.00
+EXTRA_PAGEVIEWS = 1.5         # average per session, after the first one
 
 BOT_RATE = 0.02
 LATE_ARRIVAL_RATE = 0.03      # fraction of events that arrive >24h late
 NOVELTY_TAU_DAYS = 4.5        # decay constant; ~day14 novelty ~= 1.04
 WEEKEND_BOOST = 1.25
+
+
+@dataclass(frozen=True)
+class Effect:
+    """What the treatment changes, as relative lifts (0.10 = +10%)."""
+    clicks: float = 0.0
+    purchases: float = 0.0      # reaching the cart and buying move together
+    order_value: float = 0.0
+    pageviews: float = 0.0
+    # Extra lift on day 0, as a multiple of the lasting one, fading to about 5% of
+    # that by day 14. Order value has none: novelty changes what people try, not
+    # what things cost.
+    novelty: float = 0.0
+
+
+# The demo: clicks go from 12% to 13.4% of sessions, purchases from 3% to 3.3%, and
+# an average order from $45 to $47.25. Detectable but realistic.
+DEMO_EFFECT = Effect(clicks=0.134 / 0.12 - 1, purchases=0.10, order_value=0.05, novelty=1.0)
 
 
 @dataclass
@@ -62,15 +71,16 @@ class SimConfig:
     # tz-naive UTC: keeps cast-to-date deterministic across session timezones.
     start_date: datetime = datetime(2026, 6, 1)
     seed: int = 123
+    effect: Effect = DEMO_EFFECT
 
 
-def _novelty_factor(day: int) -> float:
-    """Multiplier on the *incremental* treatment effect for a given day.
+def _novelty_factor(day: int, novelty: float) -> float:
+    """Multiplier on the lasting treatment effect for a given day.
 
-    Starts at ~2.0 on day 0, decays toward 1.0. This inflates early treatment
-    effects (the novelty effect) without changing the control arm.
+    Starts at ``1 + novelty`` on day 0 and decays toward 1. This inflates early
+    treatment effects without changing the control arm.
     """
-    return 1.0 + np.exp(-day / NOVELTY_TAU_DAYS)
+    return 1.0 + novelty * np.exp(-day / NOVELTY_TAU_DAYS)
 
 
 def build_assignments(users: pd.DataFrame, cfg: SimConfig) -> pd.DataFrame:
@@ -178,20 +188,18 @@ def generate_events(
         # affinity also drives the pre-experiment covariate, this heterogeneity
         # is what gives CUPED real signal to remove (high-value users both
         # convert more and spent more before the experiment).
-        nf = _novelty_factor(day)
+        nf = _novelty_factor(day, cfg.effect.novelty)
         treat = is_treatment[idx]
         engagement = np.clip(affinity[idx], 0.4, 2.2)  # scaling preserves funnel order
 
-        def stage_prob(stage: str) -> np.ndarray:
-            c = FUNNEL_RATES["control"][stage]
-            t = FUNNEL_RATES["treatment"][stage]
-            base = np.full(n_active, c, dtype=float)
-            base[treat] = c + (t - c) * nf
+        def stage_prob(stage: str, lift: float) -> np.ndarray:
+            base = np.full(n_active, FUNNEL_RATES[stage])
+            base[treat] *= 1 + lift * nf
             return np.clip(base * engagement, 0.0, 1.0)
 
-        p_click = stage_prob("click")
-        p_cart = stage_prob("cart")
-        p_purchase = stage_prob("purchase")
+        p_click = stage_prob("click", cfg.effect.clicks)
+        p_cart = stage_prob("cart", cfg.effect.purchases)
+        p_purchase = stage_prob("purchase", cfg.effect.purchases)
 
         # One uniform per session -> nested funnel.
         u = rng.random(n_active)
@@ -200,15 +208,18 @@ def generate_events(
         reached_purchase = u < p_purchase
 
         # Revenue only on purchase; scales with affinity -> correlates with the
-        # pre-experiment covariate (gives CUPED signal). Treatment lifts AOV.
-        base_aov = np.where(treat, FUNNEL_RATES["treatment"]["avg_revenue"],
-                            FUNNEL_RATES["control"]["avg_revenue"])
+        # pre-experiment covariate (gives CUPED signal).
+        base_aov = np.where(treat, AVG_ORDER_VALUE * (1 + cfg.effect.order_value),
+                            AVG_ORDER_VALUE)
         revenue_amt = np.round(
             base_aov * affinity[idx] * rng.lognormal(0, 0.25, n_active), 2
         )
 
         is_bot = rng.random(n_active) < BOT_RATE
-        n_pageviews = 1 + rng.poisson(1.5, n_active)
+        # The lift applies to all pageviews; the first one of a session is a given.
+        extra = np.full(n_active, EXTRA_PAGEVIEWS)
+        extra[treat] += cfg.effect.pageviews * nf * (1 + EXTRA_PAGEVIEWS)
+        n_pageviews = 1 + rng.poisson(np.clip(extra, 0.0, None))
         n_pageviews[is_bot] += rng.poisson(8, is_bot.sum())  # bots hammer pages
 
         session_ids = np.array([f"{uids[i]}_{day}" for i in idx])

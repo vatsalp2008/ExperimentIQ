@@ -1,6 +1,7 @@
 """Sequential testing: boundaries actually control family-wise error; mSPRT is
 calibrated under the null."""
 import numpy as np
+import pytest
 
 from stats_engine import sequential
 
@@ -26,6 +27,22 @@ def test_pocock_controls_fwer():
     b = sequential.pocock_boundary(n_looks=4, alpha=0.05)
     fwer = _simulate_fwer(b)
     assert abs(fwer - 0.05) < 0.006
+
+
+@pytest.mark.parametrize("n_looks, obf, pocock", [
+    (2, 1.977, 2.178), (3, 2.004, 2.289), (4, 2.024, 2.361), (5, 2.040, 2.413),
+])
+def test_boundaries_match_the_published_constants(n_looks, obf, pocock):
+    """Jennison & Turnbull (2000), tables 2.1 and 2.3, for alpha = 0.05."""
+    assert sequential.obrien_fleming_boundary(n_looks).z_boundaries[-1] == pytest.approx(obf, abs=1e-3)
+    assert sequential.pocock_boundary(n_looks).z_boundaries[-1] == pytest.approx(pocock, abs=1e-3)
+
+
+def test_boundaries_are_the_same_every_time():
+    """Regression: two readouts of the same experiment showed slightly different bounds."""
+    first = sequential.obrien_fleming_boundary(5)
+    sequential.obrien_fleming_boundary.cache_clear()
+    assert sequential.obrien_fleming_boundary(5) == first
 
 
 def test_obf_is_strict_early_lenient_late():

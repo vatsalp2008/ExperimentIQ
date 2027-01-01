@@ -29,6 +29,14 @@ export const gridProps = {
   vertical: false,
 } as const;
 
+// Text and number inputs, and selects.
+export const inputProps = {
+  className: "w-full rounded-md border px-3 py-1.5 text-sm",
+  style: {
+    borderColor: "var(--border)", background: "var(--surface-1)", color: "var(--text-primary)",
+  },
+} as const;
+
 // Ship verdict: color + icon + label (never color alone).
 export const VERDICTS = {
   ship: { color: COLORS.good, label: "Ship", icon: "✓" },

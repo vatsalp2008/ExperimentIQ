@@ -1,6 +1,7 @@
 """Pydantic request/response models for the API."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated
 
@@ -9,17 +10,36 @@ from pydantic import AfterValidator, BaseModel, Field
 import analysis
 from assignment_service.models import ExperimentStatus
 from config import DEFAULT_MIN_EFFECT
+from experiment_data import DEFAULT_DAYS, DEFAULT_USERS
+from simulator import scenarios
 from stats_engine import metrics
 
 
+# In these validators a ValueError becomes a 422 with the same message.
 def _known_metric(name: str) -> str:
-    metrics.get(name)          # raises ValueError, which becomes a 422
+    metrics.get(name)
     return name
+
+
+def _known_scenario(name: str) -> str:
+    scenarios.get(name)
+    return name
+
+
+def _usable_id(experiment_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", experiment_id):
+        raise ValueError(
+            "an experiment id can have up to 64 letters, digits, dashes and underscores"
+        )
+    return experiment_id
 
 
 # A metric the platform can actually test. Anything else would be accepted here
 # and then fail when somebody asks for the results.
 MetricName = Annotated[str, AfterValidator(_known_metric)]
+ScenarioName = Annotated[str, AfterValidator(_known_scenario)]
+# The id is part of URLs and of simulated user ids.
+NewExperimentId = Annotated[str, AfterValidator(_usable_id)]
 
 
 # --- Experiments -------------------------------------------------------------
@@ -34,10 +54,11 @@ class ExperimentOut(BaseModel):
     start_date: datetime | None = None
     end_date: datetime | None = None
     status: str
+    assigned_users: int         # 0: nothing to analyse yet
 
 
 class ExperimentCreate(BaseModel):
-    experiment_id: str
+    experiment_id: NewExperimentId
     name: str
     hypothesis: str = ""
     primary_metric: MetricName = "purchase_rate"
@@ -46,6 +67,31 @@ class ExperimentCreate(BaseModel):
     min_effect: float = Field(default=DEFAULT_MIN_EFFECT, gt=0)
     start_date: datetime | None = None
     end_date: datetime | None = None
+
+
+class DataRequest(BaseModel):
+    """What to simulate for an experiment."""
+    scenario: ScenarioName = "winner"
+    n_users: int = Field(default=DEFAULT_USERS, ge=1_000, le=100_000)
+    n_days: int = Field(default=DEFAULT_DAYS, ge=7, le=28)
+    replace: bool = False       # delete the experiment's current data first
+
+
+class DataLoadedOut(BaseModel):
+    experiment_id: str
+    scenario: str
+    n_users: int
+    n_events: int
+    start_date: datetime
+    end_date: datetime
+
+
+class ScenarioOut(BaseModel):
+    """One thing the simulator can do to an experiment's users."""
+    name: str
+    label: str
+    description: str
+    expected_verdict: str       # given enough users
 
 
 # --- Stats -------------------------------------------------------------------

@@ -1,8 +1,8 @@
 """Experiment analysis orchestration.
 
 Pulls the dbt marts out of DuckDB and runs the statistical engine end-to-end,
-returning a structured result. Kept separate from the CLI so the future FastAPI
-layer can reuse it unchanged.
+returning a structured result. Shared by the CLI and the API, so the two can never
+disagree.
 """
 from __future__ import annotations
 
@@ -13,15 +13,12 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from config import DEFAULT_MIN_EFFECT, DEMO_EXPERIMENT_ID, DUCKDB_PATH
+from config import DEFAULT_MIN_EFFECT, DEMO_EXPERIMENT_ID
+from db import read_conn
 from stats_engine import (
     bayesian, decision, interference, metrics, novelty, power, sequential, srm,
 )
 from stats_engine.causal import did, psm, synthetic_control
-
-
-def get_connection(read_only: bool = True) -> duckdb.DuckDBPyConnection:
-    return duckdb.connect(str(DUCKDB_PATH), read_only=read_only)
 
 
 @dataclass(frozen=True)
@@ -73,8 +70,7 @@ class AnalysisResult:
 
 
 def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResult:
-    con = get_connection()
-    try:
+    with read_conn() as con:
         config = load_config(con, experiment_id)
         primary_metric = metrics.get(config.primary_metric)
         m = con.execute(
@@ -87,8 +83,6 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
             "from metric_timeseries where experiment_id = ? order by event_date",
             [experiment_id],
         ).df()
-    finally:
-        con.close()
 
     if m.empty:
         raise ValueError(f"no metrics found for experiment '{experiment_id}'")
@@ -250,14 +244,11 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
     """DiD on the real warehouse (pre vs. in-experiment revenue) + a labelled
     synthetic PSM scenario. Shared by the CLI and the API so they never diverge.
     """
-    con = get_connection()
-    try:
+    with read_conn() as con:
         m = con.execute(
             "select * from experiment_metrics where experiment_id = ?",
             [experiment_id],
         ).df()
-    finally:
-        con.close()
     if m.empty:
         raise ValueError(f"no metrics found for experiment '{experiment_id}'")
 

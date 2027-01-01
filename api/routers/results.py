@@ -4,8 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 import analysis
-from api.db import marts_exist
 from api.schemas import ResultsOut, results_to_schema
+from db import marts_exist
 
 router = APIRouter(prefix="/results", tags=["results"])
 

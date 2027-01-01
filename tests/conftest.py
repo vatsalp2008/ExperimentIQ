@@ -80,8 +80,7 @@ def make_experiment(tmp_path, monkeypatch):
     Skipping the simulator and dbt makes the true effect exact, so a test can say
     "treatment is worse by this much" and check what the platform decides.
     """
-    import analysis
-    import api.db
+    import db
     from stats_engine.metrics import CATALOG
 
     def make(
@@ -138,8 +137,7 @@ def make_experiment(tmp_path, monkeypatch):
         con.register("s", series)
         con.execute("create table metric_timeseries as select * from s")
         con.close()
-        monkeypatch.setattr(analysis, "DUCKDB_PATH", path)
-        monkeypatch.setattr(api.db, "DUCKDB_PATH", path)
+        monkeypatch.setattr(db, "DUCKDB_PATH", path)
         return "exp_test"
 
     return make

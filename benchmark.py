@@ -34,7 +34,7 @@ per_user as (
     where e.rn = 1
       and a.experiment_id = $experiment_id
       and e.ts >= a.assigned_at
-      and e.ts <= x.end_date
+      and e.ts <= coalesce(x.end_date, 'infinity'::timestamp)
     group by a.variant, e.user_id
 )
 select variant, count(*) as n_users, avg(revenue) as mean_revenue

@@ -44,6 +44,17 @@ _TABLE_COLUMNS = {
 }
 
 
+def insert(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame) -> int:
+    """Append ``df`` to ``raw.<table>``. Returns the number of rows written."""
+    if table not in _TABLE_COLUMNS:
+        raise ValueError(f"unknown table: {table}")
+    ordered = df[_TABLE_COLUMNS[table]]  # KeyError here surfaces schema/df drift early
+    con.register("_incoming", ordered)
+    con.execute(f"INSERT INTO raw.{table} SELECT * FROM _incoming")
+    con.unregister("_incoming")
+    return len(ordered)
+
+
 class EventSink(ABC):
     @abstractmethod
     def write(self, table: str, df: pd.DataFrame) -> int:
@@ -67,14 +78,7 @@ class DuckDBSink(EventSink):
         self.con.execute(SCHEMA_SQL.read_text())
 
     def write(self, table: str, df: pd.DataFrame) -> int:
-        if table not in _TABLE_COLUMNS:
-            raise ValueError(f"unknown table: {table}")
-        cols = _TABLE_COLUMNS[table]
-        ordered = df[cols]  # KeyError here surfaces schema/df drift early
-        self.con.register("_incoming", ordered)
-        self.con.execute(f"INSERT INTO raw.{table} SELECT * FROM _incoming")
-        self.con.unregister("_incoming")
-        return len(ordered)
+        return insert(self.con, table, df)
 
     def close(self) -> None:
         self.con.close()

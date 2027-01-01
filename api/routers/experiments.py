@@ -3,8 +3,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from api.db import marts_exist, read_conn, write_conn
-from api.schemas import ExperimentCreate, ExperimentOut, TimeseriesPoint
+import experiment_data
+from api.schemas import (
+    DataLoadedOut, DataRequest, ExperimentCreate, ExperimentOut, TimeseriesPoint,
+)
+from db import marts_exist, read_conn, write_conn
+from dbt_build import DbtBuildError
 from registry import record_version
 from stats_engine import metrics
 
@@ -13,6 +17,10 @@ router = APIRouter(prefix="/experiments", tags=["experiments"])
 _COLUMNS = (
     "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
     "traffic_split, min_effect, start_date, end_date, status"
+)
+_SELECT = (
+    f"select {_COLUMNS}, (select count(*) from raw.assignments a "
+    "where a.experiment_id = e.experiment_id) from raw.experiments e"
 )
 
 
@@ -28,23 +36,21 @@ def _row_to_out(row) -> ExperimentOut:
         start_date=row[7],
         end_date=row[8],
         status=row[9],
+        assigned_users=row[10],
     )
 
 
 @router.get("", response_model=list[ExperimentOut])
 def list_experiments():
     with read_conn() as con:
-        rows = con.execute(f"select {_COLUMNS} from raw.experiments order by experiment_id").fetchall()
+        rows = con.execute(f"{_SELECT} order by experiment_id").fetchall()
     return [_row_to_out(r) for r in rows]
 
 
 @router.get("/{experiment_id}", response_model=ExperimentOut)
 def get_experiment(experiment_id: str):
     with read_conn() as con:
-        row = con.execute(
-            f"select {_COLUMNS} from raw.experiments where experiment_id = ?",
-            [experiment_id],
-        ).fetchone()
+        row = con.execute(f"{_SELECT} where experiment_id = ?", [experiment_id]).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="experiment not found")
     return _row_to_out(row)
@@ -91,6 +97,29 @@ def get_timeseries(experiment_id: str):
         )
         for variant, event_date, active_users, *values in rows
     ]
+
+
+# Has to come before the route below, which would match this path as well.
+@router.post("/{experiment_id}/data", response_model=DataLoadedOut, status_code=201)
+def generate_data(experiment_id: str, payload: DataRequest):
+    """Simulate users and events for an experiment, then rebuild the dbt models.
+
+    Takes several seconds. Requests that read the warehouse meanwhile wait for it.
+    """
+    get_experiment(experiment_id)          # 404 if there is no such experiment
+    try:
+        loaded = experiment_data.generate(experiment_id, **payload.model_dump())
+    except experiment_data.DataExistsError as e:
+        raise HTTPException(status_code=409, detail=f"{e}; set 'replace' to start over")
+    except ValueError as e:                # a scenario these metrics can't show
+        raise HTTPException(status_code=422, detail=str(e))
+    except DbtBuildError as e:
+        raise HTTPException(status_code=500, detail=f"The dbt build failed: {e}")
+    return DataLoadedOut(
+        experiment_id=loaded.experiment_id, scenario=loaded.scenario.name,
+        n_users=loaded.n_users, n_events=loaded.n_events,
+        start_date=loaded.start_date, end_date=loaded.end_date,
+    )
 
 
 _TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "archived"}

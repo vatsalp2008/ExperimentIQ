@@ -2,8 +2,9 @@ import {
   CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useStore } from "../lib/store";
-import { Badge, Card, Empty, Stat } from "../components/ui";
+import { Badge, Card, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
+import { NoResults } from "../components/NoResults";
 import { COLORS, axisProps, gridProps } from "../lib/theme";
 
 function SRMCard() {
@@ -96,7 +97,7 @@ function BalanceCard() {
 
 export default function Diagnostics() {
   const results = useStore((s) => s.results);
-  if (!results) return <Empty>No results yet — select an experiment with data.</Empty>;
+  if (!results) return <NoResults />;
   return (
     <div className="flex flex-col gap-5">
       <SRMCard />

@@ -2,6 +2,7 @@
 
     python cli.py seed            # simulate events -> DuckDB raw layer
     python cli.py run-experiment  # full statistical readout for the demo experiment
+    python cli.py generate-data   # simulated data for an experiment you created
     python cli.py sql-benchmark   # naive vs. mart query timing
     python cli.py causal-demo     # DiD + PSM on the warehouse
     python cli.py power           # sample-size calculator
@@ -9,8 +10,8 @@
 from __future__ import annotations
 
 import time
+from enum import StrEnum
 
-import duckdb
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -19,6 +20,8 @@ from rich.table import Table
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
 import benchmark
+import experiment_data
+from db import WarehouseUnavailable, read_conn
 from simulator.ecommerce_simulator import (
     SimConfig,
     build_assignments,
@@ -26,6 +29,7 @@ from simulator.ecommerce_simulator import (
     build_experiment_version_row,
     generate_events,
 )
+from simulator.scenarios import SCENARIOS
 from simulator.sink import DuckDBSink, KafkaSink
 from simulator.user_profiles import generate_covariates, generate_users
 from stats_engine import power as power_mod
@@ -40,7 +44,7 @@ def seed(
     n_days: int = 21,
     seed: int = 123,
 ):
-    """Simulate an e-commerce experiment and load it into the DuckDB raw layer."""
+    """Simulate the demo experiment into a NEW warehouse, replacing the current one."""
     cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
     console.print(f"Simulating [bold]{n_users:,}[/] users over [bold]{n_days}[/] days…")
 
@@ -194,6 +198,38 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
     )
 
 
+ScenarioName = StrEnum("ScenarioName", list(SCENARIOS))
+
+
+@app.command("generate-data")
+def generate_data(
+    experiment_id: str,
+    scenario: ScenarioName = typer.Option("winner", help="What the change does to users."),
+    users: int = typer.Option(experiment_data.DEFAULT_USERS, min=1_000, max=100_000),
+    days: int = typer.Option(experiment_data.DEFAULT_DAYS, min=7, max=28),
+    replace: bool = typer.Option(False, help="Delete the experiment's current data first."),
+):
+    """Simulate users and events for an experiment you created, and build its marts."""
+    console.print(f"Simulating [bold]{users:,}[/] users over [bold]{days}[/] days, then dbt…")
+    try:
+        loaded = experiment_data.generate(
+            experiment_id, scenario, n_users=users, n_days=days, replace=replace
+        )
+    except experiment_data.DataExistsError as e:
+        console.print(f"[red]{e}.[/] Add --replace to start over.")
+        raise typer.Exit(1)
+    except (ValueError, WarehouseUnavailable) as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+    title, color = _VERDICTS[loaded.scenario.expected_verdict]
+    console.print(
+        f"[green]Loaded[/] {loaded.n_events:,} events, {loaded.start_date:%Y-%m-%d} to "
+        f"{loaded.end_date:%Y-%m-%d}. Given enough users, the right verdict is "
+        f"[bold {color}]{title}[/].\n"
+        f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
+    )
+
+
 @app.command()
 def results(experiment_id: str = DEMO_EXPERIMENT_ID):
     """Alias for run-experiment."""
@@ -203,11 +239,8 @@ def results(experiment_id: str = DEMO_EXPERIMENT_ID):
 @app.command("sql-benchmark")
 def sql_benchmark(experiment_id: str = DEMO_EXPERIMENT_ID, runs: int = 5):
     """Time one question against raw events and against the dbt mart."""
-    con = duckdb.connect(str(DUCKDB_PATH), read_only=True)
-    try:
+    with read_conn() as con:
         res = benchmark.run(con, experiment_id, runs=runs)
-    finally:
-        con.close()
 
     table = Table(title=f"Revenue per user, per variant — {res.n_events:,} raw events")
     table.add_column("Query")

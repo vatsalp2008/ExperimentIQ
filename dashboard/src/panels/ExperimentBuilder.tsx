@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, type AssignmentLookup, type Power, type RegistryExperiment } from "../lib/api";
+import {
+  api, type AssignmentLookup, type MetricInfo, type Power, type RegistryExperiment,
+} from "../lib/api";
 import { useStore } from "../lib/store";
-import { Badge, Card, Empty } from "../components/ui";
-import { COLORS, variantColor } from "../lib/theme";
+import { GenerateData } from "../components/GenerateData";
+import { Badge, Button, Card, Empty, Field } from "../components/ui";
+import { COLORS, inputProps, variantColor } from "../lib/theme";
 
 const STATUS_COLOR: Record<string, string> = {
   running: COLORS.good,
@@ -13,16 +16,18 @@ const STATUS_COLOR: Record<string, string> = {
   archived: COLORS.muted,
 };
 
-function ExperimentList() {
+function ExperimentList({ metrics }: { metrics: MetricInfo[] }) {
   const { experiments, selectedId, select, refreshExperiments } = useStore();
   const [versions, setVersions] = useState<Record<string, number>>({});
 
-  const loadVersions = () =>
+  useEffect(() => {
     api.registry()
       .then((r: RegistryExperiment[]) =>
         setVersions(Object.fromEntries(r.map((e) => [e.experiment_id, e.version]))))
       .catch(() => {});
-  useEffect(() => { loadVersions(); }, [experiments.length]);
+  }, [experiments]);
+
+  const label = (name?: string | null) => metrics.find((m) => m.name === name)?.label ?? name;
 
   async function act(id: string, action: "start" | "stop" | "archive") {
     await api.transition(id, action);
@@ -61,7 +66,10 @@ function ExperimentList() {
                 {Math.round(e.traffic_split * 100)}% treat
               </span>
             </div>
-            <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{e.experiment_id}</div>
+            <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+              {e.experiment_id} · {label(e.primary_metric)} ·{" "}
+              {e.assigned_users ? `${e.assigned_users.toLocaleString()} users` : "no data yet"}
+            </div>
             <div className="mt-2 flex gap-1.5">
               {(["start", "stop", "archive"] as const).map((a) => (
                 <button
@@ -81,48 +89,95 @@ function ExperimentList() {
   );
 }
 
-function CreateForm() {
-  const { refreshExperiments, select } = useStore();
-  const [form, setForm] = useState({ experiment_id: "", name: "", hypothesis: "", traffic_split: 0.5 });
-  const [msg, setMsg] = useState<string | null>(null);
+const NEW_EXPERIMENT = {
+  experiment_id: "", name: "", hypothesis: "", traffic_split: 0.5,
+  primary_metric: "purchase_rate", guardrail_metrics: [] as string[], min_effect: 0.1,
+};
+
+function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
+  const { refreshExperiments, select, selectedId } = useStore();
+  const [form, setForm] = useState(NEW_EXPERIMENT);
+  const [created, setCreated] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const primary = metrics.find((m) => m.name === form.primary_metric);
 
   async function submit() {
-    setMsg(null);
+    setError(null);
     try {
-      const created = await api.createExperiment(form);
+      const { experiment_id } = await api.createExperiment(form);
       await refreshExperiments();
-      await select(created.experiment_id);
-      setMsg(`Created ${created.experiment_id}`);
-      setForm({ experiment_id: "", name: "", hypothesis: "", traffic_split: 0.5 });
+      await select(experiment_id);
+      setCreated(experiment_id);
+      setForm(NEW_EXPERIMENT);
     } catch (e) {
-      setMsg((e as Error).message);
+      setError((e as Error).message);
     }
   }
 
-  const input = "w-full rounded-md border px-3 py-1.5 text-sm";
-  const inputStyle = { borderColor: "var(--border)", background: "var(--surface-1)" };
+  const text = (label: string, key: "experiment_id" | "name" | "hypothesis", placeholder: string) => (
+    <Field label={label}>
+      <input {...inputProps} placeholder={placeholder} value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </Field>
+  );
 
   return (
-    <Card title="New experiment" subtitle="Define, then start from the list">
+    <Card title="New experiment" subtitle="Decide what counts as success before looking at any data">
       <div className="flex flex-col gap-3">
-        <input className={input} style={inputStyle} placeholder="experiment_id (e.g. exp_checkout_v2)"
-          value={form.experiment_id} onChange={(e) => setForm({ ...form, experiment_id: e.target.value })} />
-        <input className={input} style={inputStyle} placeholder="Name"
-          value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input className={input} style={inputStyle} placeholder="Hypothesis"
-          value={form.hypothesis} onChange={(e) => setForm({ ...form, hypothesis: e.target.value })} />
-        <label className="text-xs" style={{ color: "var(--text-secondary)" }}>
-          Traffic to treatment: <span className="tabular font-medium">{Math.round(form.traffic_split * 100)}%</span>
+        <div className="grid grid-cols-2 gap-3">
+          {text("Id", "experiment_id", "exp_checkout_v2")}
+          {text("Name", "name", "Shorter checkout")}
+        </div>
+        {text("Hypothesis", "hypothesis", "Fewer steps lead to more purchases")}
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Primary metric" hint={primary?.description}>
+            <select {...inputProps} value={form.primary_metric}
+              onChange={(e) => setForm({
+                ...form,
+                primary_metric: e.target.value,
+                // A metric has one role, so the new primary stops being a guardrail.
+                guardrail_metrics: form.guardrail_metrics.filter((g) => g !== e.target.value),
+              })}>
+              {metrics.map((m) => <option key={m.name} value={m.name}>{m.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Smallest change worth finding (%)" hint="Smaller changes need more users">
+            <input {...inputProps} type="number" min={1} max={100} value={Math.round(form.min_effect * 100)}
+              onChange={(e) => setForm({ ...form, min_effect: Number(e.target.value) / 100 })} />
+          </Field>
+        </div>
+
+        <fieldset className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <legend className="mb-1">Guardrails: metrics that must not get worse</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {metrics.filter((m) => m.name !== form.primary_metric).map((m) => (
+              <label key={m.name} className="inline-flex items-center gap-1.5" title={m.description}>
+                <input type="checkbox" checked={form.guardrail_metrics.includes(m.name)}
+                  onChange={(e) => setForm({
+                    ...form,
+                    guardrail_metrics: e.target.checked
+                      ? [...form.guardrail_metrics, m.name]
+                      : form.guardrail_metrics.filter((g) => g !== m.name),
+                  })} />
+                {m.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <Field label={<>Traffic to treatment: {Math.round(form.traffic_split * 100)}%</>}>
           <input type="range" min={0.1} max={0.5} step={0.05} value={form.traffic_split}
-            onChange={(e) => setForm({ ...form, traffic_split: Number(e.target.value) })}
-            className="mt-1 w-full" />
-        </label>
-        <button onClick={submit} disabled={!form.experiment_id || !form.name}
-          className="rounded-md px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
-          style={{ background: COLORS.control }}>
+            onChange={(e) => setForm({ ...form, traffic_split: Number(e.target.value) })} />
+        </Field>
+        <Button onClick={submit} disabled={!form.experiment_id || !form.name || !(form.min_effect > 0)}>
           Create experiment
-        </button>
-        {msg && <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{msg}</p>}
+        </Button>
+        <p aria-live="polite" className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          {error && <span style={{ color: COLORS.critical }}>{error}</span>}
+          {!error && created && created === selectedId && `Created ${created}. Generate data for it below.`}
+        </p>
       </div>
     </Card>
   );
@@ -143,13 +198,10 @@ function PowerCalculator() {
   }
 
   const field = (label: string, key: keyof typeof p, step: number) => (
-    <label className="flex flex-col gap-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-      {label}
-      <input type="number" step={step} value={p[key]}
-        onChange={(e) => setP({ ...p, [key]: Number(e.target.value) })}
-        className="rounded-md border px-2 py-1 text-sm tabular"
-        style={{ borderColor: "var(--border)", background: "var(--surface-1)" }} />
-    </label>
+    <Field label={label}>
+      <input {...inputProps} type="number" step={step} value={p[key]}
+        onChange={(e) => setP({ ...p, [key]: Number(e.target.value) })} />
+    </Field>
   );
 
   return (
@@ -161,10 +213,7 @@ function PowerCalculator() {
         {field("Power", "power", 0.05)}
         {field("Daily traffic / variant", "daily_traffic_per_variant", 500)}
       </div>
-      <button onClick={calc} className="mt-3 w-full rounded-md border px-3 py-2 text-sm font-medium hover:bg-black/5"
-        style={{ borderColor: "var(--border)", color: "var(--text-primary)" }}>
-        Calculate
-      </button>
+      <Button onClick={calc} secondary className="mt-3 w-full">Calculate</Button>
       {err && <p className="mt-2 text-xs" style={{ color: COLORS.critical }}>{err}</p>}
       {res && (
         <div className="mt-3 grid grid-cols-3 gap-3 text-center">
@@ -198,12 +247,8 @@ function AssignmentLookup() {
   return (
     <Card title="Assignment lookup" subtitle="Which variant is a user in? Computed by consistent hashing — no stored table">
       <div className="flex gap-2">
-        <input value={userId} onChange={(e) => setUserId(e.target.value)}
-          placeholder="user_id"
-          className="w-full rounded-md border px-3 py-1.5 text-sm"
-          style={{ borderColor: "var(--border)", background: "var(--surface-1)" }} />
-        <button onClick={lookup} className="rounded-md px-3 py-1.5 text-sm font-medium text-white"
-          style={{ background: COLORS.control }}>Look up</button>
+        <input {...inputProps} aria-label="User id" value={userId} onChange={(e) => setUserId(e.target.value)} />
+        <Button onClick={lookup}>Look up</Button>
       </div>
       {err && <p className="mt-2 text-xs" style={{ color: COLORS.critical }}>{err}</p>}
       {rows && (rows.length === 0 ? (
@@ -233,15 +278,20 @@ function AssignmentLookup() {
 }
 
 export default function ExperimentBuilder() {
+  const experiment = useStore((s) => s.experiments.find((e) => e.experiment_id === s.selectedId));
+  const [metrics, setMetrics] = useState<MetricInfo[]>([]);
+  useEffect(() => { api.metrics().then(setMetrics).catch(() => {}); }, []);
+
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="flex flex-col gap-5">
-        <ExperimentList />
+        <ExperimentList metrics={metrics} />
+        <PowerCalculator />
         <AssignmentLookup />
       </div>
       <div className="flex flex-col gap-5">
-        <CreateForm />
-        <PowerCalculator />
+        <CreateForm metrics={metrics} />
+        {experiment && <GenerateData key={experiment.experiment_id} experiment={experiment} />}
       </div>
     </div>
   );

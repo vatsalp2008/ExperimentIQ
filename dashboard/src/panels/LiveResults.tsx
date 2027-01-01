@@ -7,6 +7,7 @@ import type { Decision, Results } from "../lib/api";
 import { Card, Empty, Meter, Stat } from "../components/ui";
 import { ChartTooltip } from "../components/charts";
 import { MetricsTable } from "../components/MetricsTable";
+import { NoResults } from "../components/NoResults";
 import { CHECKS, COLORS, VERDICTS, axisProps, fixed, formatP, gridProps, signed } from "../lib/theme";
 import { useLiveMetrics } from "../hooks/useLiveMetrics";
 
@@ -133,7 +134,7 @@ export default function LiveResults() {
   const { results, selectedId } = useStore();
   const [compareRaw, setCompareRaw] = useState(false);
 
-  if (!results) return <Empty>No results yet — seed &amp; build the warehouse, then select an experiment.</Empty>;
+  if (!results) return <NoResults />;
 
   const primary = results.metrics[0];
   // The Bayesian model uses conversions without CUPED, so compare like with like.

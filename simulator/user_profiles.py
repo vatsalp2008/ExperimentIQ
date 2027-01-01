@@ -17,8 +17,10 @@ DEVICES = ["mobile", "desktop", "tablet"]
 DEVICE_WEIGHTS = [0.58, 0.34, 0.08]
 
 
-def generate_users(n_users: int, seed: int = 42) -> pd.DataFrame:
+def generate_users(n_users: int, seed: int = 42, prefix: str = "user") -> pd.DataFrame:
     """Return a DataFrame of ``n_users`` stable user profiles.
+
+    ``prefix`` keeps the users of different experiments apart.
 
     Columns:
         user_id, country, device_type, account_age_days,
@@ -27,7 +29,7 @@ def generate_users(n_users: int, seed: int = 42) -> pd.DataFrame:
     """
     rng = np.random.default_rng(seed)
 
-    user_ids = [f"user_{i:07d}" for i in range(n_users)]
+    user_ids = [f"{prefix}_{i:07d}" for i in range(n_users)]
     country = rng.choice(COUNTRIES, size=n_users, p=COUNTRY_WEIGHTS)
     device = rng.choice(DEVICES, size=n_users, p=DEVICE_WEIGHTS)
 

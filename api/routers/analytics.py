@@ -6,8 +6,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import analysis
-from api.db import marts_exist, read_conn
-from api.schemas import CausalOut, InterferenceOut, MetricOut, PowerOut, QueryResult
+from api.schemas import (
+    CausalOut, InterferenceOut, MetricOut, PowerOut, QueryResult, ScenarioOut,
+)
+from db import marts_exist, read_conn
+from simulator import scenarios
 from stats_engine import metrics
 from stats_engine import power as power_mod
 
@@ -23,6 +26,18 @@ def list_metrics():
     return [
         MetricOut(name=m.name, label=m.label, description=m.description)
         for m in metrics.CATALOG.values()
+    ]
+
+
+@router.get("/meta/scenarios", response_model=list[ScenarioOut])
+def list_scenarios():
+    """What the simulator can do to an experiment's users, and the right verdict."""
+    return [
+        ScenarioOut(
+            name=s.name, label=s.label, description=s.description,
+            expected_verdict=s.expected_verdict,
+        )
+        for s in scenarios.SCENARIOS.values()
     ]
 
 

@@ -16,27 +16,36 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 
-from api.db import marts_exist, read_conn
+from db import marts_exist, read_conn
 
 router = APIRouter()
+
+
+def _daily_rows(experiment_id: str) -> list[tuple] | None:
+    """Daily metrics per variant, or None if the warehouse has not been built."""
+    if not marts_exist():
+        return None
+    with read_conn() as con:
+        return con.execute(
+            "select event_date, variant, active_users, revenue, conversion_rate "
+            "from metric_timeseries where experiment_id = ? order by event_date, variant",
+            [experiment_id],
+        ).fetchall()
 
 
 @router.websocket("/ws/experiments/{experiment_id}/live")
 async def live_metrics(websocket: WebSocket, experiment_id: str, delay_ms: int = 300):
     await websocket.accept()
 
-    if not marts_exist():
+    # In a thread: opening a connection can wait for a load to finish, and waiting
+    # here would freeze every other request along with it.
+    rows = await run_in_threadpool(_daily_rows, experiment_id)
+    if rows is None:
         await websocket.send_json({"type": "error", "detail": "warehouse not built"})
         await websocket.close()
         return
-
-    with read_conn() as con:
-        rows = con.execute(
-            "select event_date, variant, active_users, revenue, conversion_rate "
-            "from metric_timeseries where experiment_id = ? order by event_date, variant",
-            [experiment_id],
-        ).fetchall()
 
     if not rows:
         await websocket.send_json({"type": "error", "detail": "no data for experiment"})

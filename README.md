@@ -117,6 +117,39 @@ Best of repeated runs on a 12-core laptop.
 
 ---
 
+## Your own experiments
+
+Create one in the dashboard's **Builder** or with `POST /experiments`. You choose the
+primary metric, the guardrails, the traffic split and the smallest change worth
+finding. A new experiment has no data, so the next step is to simulate some, in the
+Builder or from the command line:
+
+```bash
+python cli.py generate-data exp_checkout_v2 --scenario fading
+```
+
+A scenario decides what the change does to users, so the right verdict is known in
+advance:
+
+| Scenario | What happens to treated users | Right verdict |
+|---|---|---|
+| `winner` | Every metric improves and stays improved | ship |
+| `no_effect` | Nothing changes | do not ship |
+| `harmful` | Every metric gets worse | do not ship |
+| `fading` | A strong first week that wears off, leaving a small gain | keep running |
+| `guardrail_breach` | The primary metric improves while a guardrail drops | do not ship |
+
+The default of 50,000 users over 21 days is enough to detect a 10% change in any
+metric at a 50/50 split. In 150 simulated experiments of that size, winners got "ship"
+96% of the time and every other scenario always got its verdict. The misses are the
+false alarms that the SRM and novelty checks allow by design (1% and 5%).
+
+Every experiment gets its own users, so generating data never changes the results of
+another one. `make seed` and `make demo` start over with a new warehouse that holds
+only the demo.
+
+---
+
 ## API
 
 `make api` starts the FastAPI backend at `http://localhost:8000` (interactive
@@ -127,8 +160,9 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/experiments` · `/experiments/{id}` | List / fetch experiment config |
 | POST | `/experiments` | Create an experiment (status `draft`) |
 | POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
+| POST | `/experiments/{id}/data` | Simulate users and events, then rebuild the dbt models |
 | GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, sequential, novelty, verdict |
-| GET | `/meta/metrics` · `/meta/power` | Metrics an experiment can use · sample-size calculator |
+| GET | `/meta/metrics` · `/meta/scenarios` · `/meta/power` | Metrics an experiment can use · what can be simulated · sample-size calculator |
 | GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
@@ -150,7 +184,8 @@ make dashboard-install # once
 make dashboard         # terminal B: Vite dev server (opens on :5173+)
 ```
 
-Panels: **Builder** (list/create experiments, lifecycle actions, power calculator),
+Panels: **Builder** (create experiments with their metrics and guardrails, generate
+data for them, lifecycle actions, power calculator),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, sequential bounds, a power meter, a
 frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
@@ -194,7 +229,7 @@ make api              # start the FastAPI backend (/docs for Swagger UI)
 Or step by step:
 
 ```bash
-make seed             # simulate events into DuckDB
+make seed             # simulate the demo into a new DuckDB warehouse
 make dbt-build        # run all dbt models + data tests
 make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
@@ -209,14 +244,14 @@ make dbt-docs         # lineage graph
 
 ```
 experimentiq/
-├── simulator/            # user profiles, funnel simulator, pluggable sink, kafka_io
+├── simulator/            # user profiles, funnel simulator, scenarios, pluggable sink, kafka_io
 ├── docker-compose.yml    # single-broker Kafka (KRaft) for the streaming path
 ├── assignment_service/   # consistent-hashing assignment + eligibility rules
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
 ├── stats_engine/         # the statistical core (+ causal/)
-├── api/                  # FastAPI backend: routers/, ws/, schemas, db
+├── api/                  # FastAPI backend: routers/, ws/, schemas
 ├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
 ├── tests/                # oracle-checked pytest suite (stats + API + Kafka)
 ├── .github/workflows/    # CI: tests, dbt build, Kafka, dashboard lint + build
@@ -224,6 +259,8 @@ experimentiq/
 ├── cli.py                # Typer CLI
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
 ├── registry.py           # experiment version history
+├── experiment_data.py    # simulated data for experiments you create
+├── db.py                 # every DuckDB connection: many readers or one writer
 ├── dbt_build.py          # runs dbt from Python
 ├── docs/                 # architecture decision records (ADRs)
 ├── Makefile

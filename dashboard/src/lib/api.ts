@@ -14,6 +14,38 @@ export interface Experiment {
   start_date?: string | null;
   end_date?: string | null;
   status: string;
+  assigned_users: number; // 0: nothing to analyse yet
+}
+
+// A metric an experiment can use as its primary metric or a guardrail.
+export interface MetricInfo {
+  name: string;
+  label: string;
+  description: string;
+}
+
+// Something the simulator can do to an experiment's users.
+export interface Scenario {
+  name: string;
+  label: string;
+  description: string;
+  expected_verdict: Verdict; // given enough users
+}
+
+export interface DataRequest {
+  scenario: string;
+  n_users: number;
+  n_days: number;
+  replace: boolean;
+}
+
+export interface DataLoaded {
+  experiment_id: string;
+  scenario: string;
+  n_users: number;
+  n_events: number;
+  start_date: string;
+  end_date: string;
 }
 
 export interface TestResult {
@@ -203,6 +235,18 @@ export interface QueryResult {
   truncated: boolean;
 }
 
+// Validation errors arrive as a list, one entry per bad field. Messages written for
+// this app say what is wrong by themselves; the generic ones need the field's name.
+function readable(detail: unknown): string {
+  if (!Array.isArray(detail)) return String(detail);
+  return detail
+    .map(({ msg, loc }: { msg: string; loc: (string | number)[] }) => {
+      const own = msg.replace(/^Value error, /, "");
+      return own === msg ? `${loc.at(-1)}: ${msg}` : own;
+    })
+    .join("; ");
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { "Content-Type": "application/json" },
@@ -215,10 +259,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* not JSON: keep the status text */
     }
-    // Validation errors arrive as a list, one entry per bad field.
-    throw new Error(
-      Array.isArray(detail) ? detail.map((d: { msg: string }) => d.msg).join("; ") : String(detail),
-    );
+    throw new Error(readable(detail));
   }
   return res.json() as Promise<T>;
 }
@@ -229,6 +270,10 @@ export const api = {
   getExperiment: (id: string) => req<Experiment>(`/experiments/${id}`),
   createExperiment: (body: Partial<Experiment>) =>
     req<Experiment>("/experiments", { method: "POST", body: JSON.stringify(body) }),
+  generateData: (id: string, body: DataRequest) =>
+    req<DataLoaded>(`/experiments/${id}/data`, { method: "POST", body: JSON.stringify(body) }),
+  metrics: () => req<MetricInfo[]>("/meta/metrics"),
+  scenarios: () => req<Scenario[]>("/meta/scenarios"),
   transition: (id: string, action: "start" | "stop" | "archive") =>
     req<Experiment>(`/experiments/${id}/${action}`, { method: "POST" }),
   results: (id: string) => req<Results>(`/results/${id}`),

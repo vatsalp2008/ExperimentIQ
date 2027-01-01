@@ -17,17 +17,20 @@ const TABS = [
   { id: "sql", label: "SQL Explorer", el: <SQLExplorer /> },
 ] as const;
 
-type TabId = (typeof TABS)[number]["id"];
+// The address decides which tab is open (#results), so any link can switch to one.
+const tabFromHash = () =>
+  TABS.find((t) => t.id === window.location.hash.slice(1)) ?? TABS[0];
 
 export default function App() {
   const { init, warehouseReady, error, experiments, selectedId, select } = useStore();
-  const initial = (window.location.hash.replace("#", "") || "builder") as TabId;
-  const [tab, setTab] = useState<TabId>(
-    TABS.some((t) => t.id === initial) ? initial : "builder",
-  );
+  const [tab, setTab] = useState(tabFromHash);
 
   useEffect(() => { init(); }, [init]);
-  useEffect(() => { window.location.hash = tab; }, [tab]);
+  useEffect(() => {
+    const onChange = () => setTab(tabFromHash());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
 
   return (
     <div className="mx-auto min-h-full max-w-6xl px-6 py-6">
@@ -57,12 +60,12 @@ export default function App() {
 
       <nav className="mb-6 flex gap-1 border-b" style={{ borderColor: "var(--border)" }}>
         {TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
+          <a key={t.id} href={`#${t.id}`} aria-current={tab === t ? "page" : undefined}
             className="relative px-4 py-2 text-sm font-medium"
-            style={{ color: tab === t.id ? "var(--text-primary)" : "var(--text-muted)" }}>
+            style={{ color: tab === t ? "var(--text-primary)" : "var(--text-muted)" }}>
             {t.label}
-            {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded" style={{ background: COLORS.control }} />}
-          </button>
+            {tab === t && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded" style={{ background: COLORS.control }} />}
+          </a>
         ))}
       </nav>
 
@@ -73,7 +76,7 @@ export default function App() {
         </div>
       )}
 
-      <main>{TABS.find((t) => t.id === tab)!.el}</main>
+      <main>{tab.el}</main>
     </div>
   );
 }

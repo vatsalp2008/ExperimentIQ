@@ -8,3 +8,7 @@ experimentiq:
       path: "{{ env_var('EXPERIMENTIQ_DUCKDB', '../../experimentiq.duckdb') }}"
       schema: main
       threads: 4
+      # Wait up to ~15 s (1+2+4+8) for a program that is reading the file, such as
+      # the API, instead of failing.
+      retries:
+        connect_attempts: 4

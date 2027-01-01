@@ -26,19 +26,20 @@ P(any |Z_k| > c*s_k) = α.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 from scipy import optimize
 from scipy.stats import multivariate_normal, norm
 
 
-@dataclass
+@dataclass(frozen=True)
 class Boundary:
     method: str
     n_looks: int
     alpha: float
-    z_boundaries: list[float]        # critical |z| at each look
-    nominal_p_boundaries: list[float]  # equivalent two-sided nominal p at each look
+    z_boundaries: tuple[float, ...]          # critical |z| at each look
+    nominal_p_boundaries: tuple[float, ...]  # equivalent two-sided nominal p at each look
 
 
 def _information_cov(n_looks: int) -> np.ndarray:
@@ -54,7 +55,9 @@ def _information_cov(n_looks: int) -> np.ndarray:
 def _fwer(z_bounds: np.ndarray, cov: np.ndarray) -> float:
     """P(cross any boundary) under the null for two-sided boundaries."""
     mvn = multivariate_normal(mean=np.zeros(len(z_bounds)), cov=cov, allow_singular=True)
-    p_no_cross = mvn.cdf(z_bounds, lower_limit=-z_bounds)
+    # SciPy integrates with random points. Fixing them makes the same experiment
+    # show the same bounds every time.
+    p_no_cross = mvn.cdf(z_bounds, lower_limit=-z_bounds, rng=np.random.default_rng(0))
     return 1 - float(p_no_cross)
 
 
@@ -69,25 +72,26 @@ def _calibrate(shape: np.ndarray, n_looks: int, alpha: float) -> np.ndarray:
     return c * shape
 
 
+@lru_cache
 def obrien_fleming_boundary(n_looks: int, alpha: float = 0.05) -> Boundary:
     t = np.arange(1, n_looks + 1) / n_looks
     z = _calibrate(1.0 / np.sqrt(t), n_looks, alpha)  # OBF shape ~ 1/sqrt(t)
     return _to_boundary("obrien_fleming", n_looks, alpha, z)
 
 
+@lru_cache
 def pocock_boundary(n_looks: int, alpha: float = 0.05) -> Boundary:
     z = _calibrate(np.ones(n_looks), n_looks, alpha)  # flat shape
     return _to_boundary("pocock", n_looks, alpha, z)
 
 
 def _to_boundary(method: str, n_looks: int, alpha: float, z: np.ndarray) -> Boundary:
-    nominal_p = [float(2 * (1 - norm.cdf(zi))) for zi in z]
     return Boundary(
         method=method,
         n_looks=n_looks,
         alpha=alpha,
-        z_boundaries=[float(zi) for zi in z],
-        nominal_p_boundaries=nominal_p,
+        z_boundaries=tuple(float(zi) for zi in z),
+        nominal_p_boundaries=tuple(float(2 * norm.sf(zi)) for zi in z),
     )
 
 

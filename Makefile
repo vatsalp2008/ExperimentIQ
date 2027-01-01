@@ -22,7 +22,7 @@ install:  ## Create venv (Python 3.12) and install dependencies
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
 
-seed simulate:  ## Simulate events and load the DuckDB raw layer
+seed simulate:  ## Start over: a new warehouse with only the demo experiment
 	$(PY) cli.py seed
 
 dbt-run:  ## Run all dbt models

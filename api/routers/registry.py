@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from api.db import read_conn, write_conn
 from api.schemas import (
     AssignmentLookup, ExperimentVersion, UserAssignments, VersionPublish,
 )
 from assignment_service.hasher import assign_variant, bucket
+from db import read_conn, write_conn
 from registry import CONFIG_FIELDS, record_version
 
 router = APIRouter(tags=["registry"])

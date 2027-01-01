@@ -1,0 +1,137 @@
+"""The connection rules: readers share the warehouse, a writer has it alone, and
+whoever comes too early waits instead of failing."""
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import duckdb
+import pytest
+
+import db
+
+
+@pytest.fixture
+def small_warehouse(tmp_path, monkeypatch):
+    path = tmp_path / "small.duckdb"
+    with duckdb.connect(str(path)) as con:
+        con.execute("create table t (n integer)")
+    monkeypatch.setattr(db, "DUCKDB_PATH", path)
+    return path
+
+
+def _count_rows() -> int:
+    with db.read_conn() as con:
+        return con.execute("select count(*) from t").fetchone()[0]
+
+
+def _assert_waiting(future) -> None:
+    with pytest.raises(TimeoutError):
+        future.result(timeout=0.3)
+
+
+def test_a_reader_waits_for_a_write_to_finish(small_warehouse):
+    """Regression: DuckDB refuses to open a file for reading while the same process
+    writes to it, so opening the dashboard during a load gave an error."""
+    writing, finish = threading.Event(), threading.Event()
+
+    def write():
+        with db.write_conn() as con:
+            con.execute("insert into t values (1)")
+            writing.set()
+            finish.wait(10)
+
+    with ThreadPoolExecutor() as pool:
+        writer = pool.submit(write)
+        assert writing.wait(5)
+        reader = pool.submit(_count_rows)
+        _assert_waiting(reader)
+        finish.set()
+        writer.result(timeout=5)
+        assert reader.result(timeout=5) == 1      # and it sees what was written
+
+
+def test_readers_do_not_wait_for_each_other(small_warehouse):
+    everyone_is_reading = threading.Barrier(4)    # opens only if all four are inside
+
+    def read():
+        with db.read_conn():
+            everyone_is_reading.wait(timeout=5)
+
+    with ThreadPoolExecutor() as pool:
+        for reader in [pool.submit(read) for _ in range(4)]:
+            reader.result(timeout=10)
+
+
+def test_a_waiting_writer_goes_before_new_readers(small_warehouse):
+    reading, finish = threading.Event(), threading.Event()
+
+    def read_slowly():
+        with db.read_conn():
+            reading.set()
+            finish.wait(10)
+
+    def write():
+        with db.write_conn() as con:
+            con.execute("insert into t values (1)")
+
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(read_slowly)
+        assert reading.wait(5)
+        writer = pool.submit(write)
+        _assert_waiting(writer)
+        second = pool.submit(_count_rows)         # arrives after the writer
+        _assert_waiting(second)
+        finish.set()
+        first.result(timeout=5)
+        writer.result(timeout=5)
+        assert second.result(timeout=5) == 1
+
+
+def test_a_failed_write_leaves_nothing_behind(small_warehouse):
+    with pytest.raises(RuntimeError, match="halfway"):
+        with db.write_conn() as con:
+            con.execute("insert into t values (1)")
+            raise RuntimeError("halfway")
+    assert _count_rows() == 0
+
+
+def test_another_program_is_waited_for_but_not_forever(small_warehouse, monkeypatch):
+    other = subprocess.Popen(
+        [sys.executable, "-c",
+         "import duckdb, sys; con = duckdb.connect(sys.argv[1]); print('open', flush=True); "
+         "sys.stdin.read()", str(small_warehouse)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert other.stdout.readline().strip() == "open"
+        with monkeypatch.context() as m:
+            m.setattr(db, "OTHER_PROCESS_TIMEOUT_S", 0.2)
+            with pytest.raises(db.WarehouseUnavailable, match="Another program"):
+                _count_rows()
+        with ThreadPoolExecutor() as pool:
+            reader = pool.submit(_count_rows)
+            _assert_waiting(reader)
+            other.communicate()                   # closes its input, so it exits
+            assert reader.result(timeout=5) == 0
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_a_missing_warehouse_is_reported_and_not_created(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    path = tmp_path / "none.duckdb"
+    monkeypatch.setattr(db, "DUCKDB_PATH", path)
+    client = TestClient(app)
+    assert client.get("/health").json()["warehouse_ready"] is False
+    for response in (
+        client.get("/experiments"),
+        client.post("/experiments", json={"experiment_id": "x", "name": "T"}),
+    ):
+        assert response.status_code == 503
+        assert "make demo" in response.json()["detail"]
+    assert not path.exists()

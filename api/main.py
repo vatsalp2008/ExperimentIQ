@@ -1,11 +1,13 @@
 """ExperimentIQ FastAPI application."""
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.routers import analytics, experiments, health, registry, results
 from api.ws import live_metrics
+from db import WarehouseUnavailable
 
 app = FastAPI(
     title="ExperimentIQ API",
@@ -30,6 +32,11 @@ app.include_router(health.router)
 app.include_router(analytics.router)
 app.include_router(registry.router)
 app.include_router(live_metrics.router)
+
+
+@app.exception_handler(WarehouseUnavailable)
+def warehouse_unavailable(_: Request, error: WarehouseUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(error)})
 
 
 @app.get("/", tags=["root"])

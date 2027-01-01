@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { COLORS } from "../lib/theme";
 
 export function Card({ title, subtitle, children, className = "" }: {
   title?: string;
@@ -72,6 +73,37 @@ export function Meter({ value, target, color, label }: {
       <div className="absolute -inset-y-1 w-0.5 rounded" title={`target ${Math.round(target * 100)}%`}
         style={{ left: `${target * 100}%`, background: "var(--text-secondary)" }} />
     </div>
+  );
+}
+
+export function Button({ children, onClick, disabled, secondary, className = "" }: {
+  children: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  secondary?: boolean;
+  className?: string;
+}) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={`whitespace-nowrap rounded-md border px-3 py-1.5 text-sm font-medium enabled:hover:opacity-85 disabled:opacity-40 ${className}`}
+      style={secondary
+        ? { borderColor: "var(--border)", color: "var(--text-primary)" }
+        : { borderColor: COLORS.control, background: COLORS.control, color: "#fff" }}>
+      {children}
+    </button>
+  );
+}
+
+// A labelled form control, with a line of help under it.
+export function Field({ label, hint, children }: {
+  label: ReactNode; hint?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+      {label}
+      {children}
+      {hint && <span style={{ color: "var(--text-muted)" }}>{hint}</span>}
+    </label>
   );
 }
 
