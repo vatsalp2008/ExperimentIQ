@@ -91,8 +91,9 @@ kafka-roundtrip:  ## One-shot streaming demo: seed -> produce -> consume -> veri
 	$(PY) cli.py kafka-roundtrip
 
 # --- React dashboard ----------------------------------------------------------
+# `npm install` would rewrite the lockfile, and with npm 11 CI then can't use it.
 dashboard-install:  ## Install dashboard npm dependencies
-	cd dashboard && npm install
+	cd dashboard && npm ci
 
 dashboard:  ## Start the React dashboard dev server (needs `make api` running)
 	cd dashboard && npm run dev
