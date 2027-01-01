@@ -236,6 +236,7 @@ def test_harmless_queries_are_not_refused(client, sql):
     assert r.status_code == 200 and r.json()["rows"]
 
 
+@pytest.mark.parametrize("path", ["/query", "/query/explain"])
 @pytest.mark.parametrize("sql, status, reason", [
     ("drop table experiment_metrics", 422, "read-only"),
     ("with x as (select 1) insert into raw.events select * from x", 422, "read-only"),
@@ -244,8 +245,8 @@ def test_harmless_queries_are_not_refused(client, sql):
     ("selec 1", 400, "selec"),              # DuckDB says where the typo is
     ("select nope from raw.events", 400, "nope"),
 ])
-def test_a_refused_query_says_why(client, sql, status, reason):
-    r = client.post("/query", json={"sql": sql})
+def test_a_refused_query_says_why(client, path, sql, status, reason):
+    r = client.post(path, json={"sql": sql})
     assert r.status_code == status and reason in r.json()["detail"]
 
 
@@ -253,13 +254,39 @@ def test_queries_cannot_leave_the_warehouse(client, tmp_path):
     """Regression: a read-only database still lets SQL read and write other files."""
     secret, target = tmp_path / "secret.txt", tmp_path / "written.csv"
     secret.write_text("not for the dashboard")
-    for sql in (
-        f"select * from read_text('{secret}')",
-        f"explain analyze copy (select 1) to '{target}'",
+    for path, sql in (
+        ("/query", f"select * from read_text('{secret}')"),
+        ("/query", f"explain analyze copy (select 1) to '{target}'"),
+        ("/query/explain", f"select * from read_text('{secret}')"),
     ):
-        r = client.post("/query", json={"sql": sql})
+        r = client.post(path, json={"sql": sql})
         assert r.status_code == 400 and "disabled by configuration" in r.json()["detail"]
     assert not target.exists()
+
+
+def test_explain_endpoint(client):
+    sql = "-- who bought?\nselect count(*) from raw.events where event_type = 'purchase'"
+    body = client.post("/query/explain", json={"sql": sql}).json()
+    [[purchases]] = client.post("/query", json={"sql": sql}).json()["rows"]
+    [[events]] = client.post("/query", json={"sql": "select count(*) from raw.events"}).json()["rows"]
+    scan = body["steps"][-1]
+    assert body["total_ms"] > 0
+    assert scan["name"] == "SEQ_SCAN" and scan["detail"].startswith("raw.events")
+    assert (scan["rows"], scan["rows_read"]) == (purchases, events)
+
+    r = client.post("/query/explain", json={"sql": "values (1)"})
+    assert r.status_code == 422 and "no plan" in r.json()["detail"]
+
+
+def test_benchmark_endpoint(client):
+    body = client.get("/benchmark/exp_001").json()
+    assert body["rows_match"] and body["raw_ms"] > body["mart_ms"] > 0
+    # Its queries are meant to be opened in the SQL Explorer.
+    raw, mart = (
+        client.post("/query", json={"sql": body[key]}).json() for key in ("raw_sql", "mart_sql")
+    )
+    assert raw["row_count"] == mart["row_count"] == 2 and raw["columns"] == mart["columns"]
+    assert client.get("/benchmark/nope").status_code == 404
 
 
 def test_registry_list_and_versions(client):

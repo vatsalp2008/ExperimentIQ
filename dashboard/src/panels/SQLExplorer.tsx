@@ -1,47 +1,111 @@
-import { useState } from "react";
-import { api, type QueryResult } from "../lib/api";
-import { Card, Empty } from "../components/ui";
-import { COLORS } from "../lib/theme";
+import { useRef, useState } from "react";
+import { api, type QueryPlan, type QueryResult } from "../lib/api";
+import { BenchmarkCard } from "../components/BenchmarkCard";
+import { QueryPlanCard } from "../components/QueryPlanCard";
+import { Button, Card, Empty } from "../components/ui";
+import { useStore } from "../lib/store";
+import { CHECKS } from "../lib/theme";
 
-const TEMPLATES: { label: string; sql: string }[] = [
+// Questions to start from, about the experiment picked at the top of the page.
+const TEMPLATES: { label: string; sql: (experimentId: string) => string }[] = [
   {
     label: "Daily conversion by variant",
-    sql: "select variant, event_date, round(conversion_rate, 4) as conv\nfrom metric_timeseries\norder by event_date, variant\nlimit 50",
+    sql: (id) => `select event_date, variant, round(conversion_rate, 4) as conversion_rate
+from metric_timeseries
+where experiment_id = '${id}'
+order by event_date, variant`,
   },
   {
     label: "Summary per variant",
-    sql: "select variant, n_users, round(mean_revenue, 2) as mean_rev,\n       round(conversion_rate, 4) as conv\nfrom experiment_summary order by variant",
+    sql: (id) => `select variant, n_users, round(mean_revenue, 2) as revenue_per_user,
+       round(conversion_rate, 4) as conversion_rate
+from experiment_summary
+where experiment_id = '${id}'
+order by variant`,
   },
   {
     label: "Revenue percentiles by variant",
-    sql: "select variant,\n  round(quantile_cont(revenue, 0.5), 2) as p50,\n  round(quantile_cont(revenue, 0.95), 2) as p95\nfrom experiment_metrics group by variant order by variant",
+    sql: (id) => `select variant,
+       round(quantile_cont(revenue, 0.5), 2) as p50,
+       round(quantile_cont(revenue, 0.95), 2) as p95
+from experiment_metrics
+where experiment_id = '${id}'
+group by variant
+order by variant`,
+  },
+  {
+    label: "p99 revenue by country and variant",
+    sql: (id) => `select country, variant, count(*) as users,
+       round(quantile_cont(revenue, 0.99), 2) as p99_revenue
+from experiment_metrics
+join stg_user_covariates using (user_id)
+where experiment_id = '${id}'
+group by country, variant
+order by country, variant`,
+  },
+  {
+    label: "Users with several assignments",
+    sql: (id) => `-- Should find nobody: a user is assigned once per experiment.
+select user_id, count(*) as assignments, count(distinct variant) as variants
+from raw.assignments
+where experiment_id = '${id}'
+group by user_id
+having count(*) > 1
+order by assignments desc, user_id`,
   },
 ];
 
-export default function SQLExplorer() {
-  const [sql, setSql] = useState(TEMPLATES[0].sql);
-  const [result, setResult] = useState<QueryResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [ms, setMs] = useState<number | null>(null);
+type Answer =
+  | { kind: "rows"; result: QueryResult; ms: number }
+  | { kind: "plan"; plan: QueryPlan }
+  | { kind: "error"; message: string };
 
-  async function run() {
-    setError(null);
-    setResult(null);
-    const t0 = performance.now();
+export default function SQLExplorer() {
+  const selectedId = useStore((s) => s.selectedId) ?? "";
+  const [template, setTemplate] = useState(TEMPLATES[0]);
+  const [typed, setTyped] = useState<string | null>(null); // null: the template as it is
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [busy, setBusy] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const sql = typed ?? template.sql(selectedId);
+
+  // The answer on screen belongs to the query before, so it goes too.
+  function openTemplate(t: typeof template) {
+    setTemplate(t);
+    setTyped(null);
+    setAnswer(null);
+  }
+
+  function openQuery(query: string) {
+    setTyped(query);
+    setAnswer(null);
+    editor.current?.focus(); // scrolls up to it
+  }
+
+  async function ask(question: () => Promise<Answer>) {
+    setBusy(true);
     try {
-      setResult(await api.query(sql));
-      setMs(performance.now() - t0);
+      setAnswer(await question());
     } catch (e) {
-      setError((e as Error).message);
+      setAnswer({ kind: "error", message: (e as Error).message });
+    } finally {
+      setBusy(false);
     }
   }
+
+  const run = () => ask(async () => {
+    const start = performance.now();
+    const result = await api.query(sql);
+    return { kind: "rows", result, ms: performance.now() - start };
+  });
+  const explain = () => ask(async () => ({ kind: "plan", plan: await api.explain(sql) }));
 
   return (
     <div className="flex flex-col gap-5">
       <Card title="Query explorer" subtitle="Read-only SQL against the DuckDB warehouse">
         <div className="mb-2 flex flex-wrap gap-1.5">
           {TEMPLATES.map((t) => (
-            <button key={t.label} onClick={() => setSql(t.sql)}
+            <button key={t.label} onClick={() => openTemplate(t)}
               className="rounded border px-2 py-0.5 text-xs hover:bg-black/5"
               style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>
               {t.label}
@@ -49,57 +113,73 @@ export default function SQLExplorer() {
           ))}
         </div>
         <textarea
+          ref={editor}
+          aria-label="SQL query"
           value={sql}
-          onChange={(e) => setSql(e.target.value)}
+          onChange={(e) => setTyped(e.target.value)}
           spellCheck={false}
-          rows={7}
+          rows={8}
           className="w-full rounded-md border p-3 font-mono text-xs"
           style={{ borderColor: "var(--border)", background: "var(--surface-1)", color: "var(--text-primary)" }}
         />
         <div className="mt-2 flex items-center gap-3">
-          <button onClick={run} className="rounded-md px-3 py-1.5 text-sm font-medium text-white"
-            style={{ background: COLORS.control }}>Run</button>
-          {ms !== null && !error && (
+          <Button onClick={run} disabled={busy}>Run</Button>
+          <Button onClick={explain} disabled={busy} secondary>Explain</Button>
+          {answer?.kind === "rows" && (
             <span className="text-xs tabular" style={{ color: "var(--text-muted)" }}>
-              {result?.row_count ?? 0} rows{result?.truncated ? " (truncated)" : ""} · {ms.toFixed(0)} ms
+              {answer.result.row_count} rows{answer.result.truncated ? " (truncated)" : ""} · {answer.ms.toFixed(0)} ms
             </span>
           )}
         </div>
-        {error && <p className="mt-2 text-xs" style={{ color: COLORS.critical }}>{error}</p>}
+        {answer?.kind === "error" && (
+          <div className="mt-3 flex gap-2 text-xs" role="alert">
+            <span style={{ color: CHECKS.fail.color }} aria-hidden>{CHECKS.fail.icon}</span>
+            <pre className="overflow-x-auto font-mono" style={{ color: "var(--text-primary)" }}>{answer.message}</pre>
+          </div>
+        )}
       </Card>
 
-      {result && (
-        <Card title="Result">
-          {result.rows.length === 0 ? (
-            <Empty>No rows.</Empty>
-          ) : (
-            <div className="max-h-[420px] overflow-auto">
-              <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0" style={{ background: "var(--surface-1)" }}>
-                  <tr>
-                    {result.columns.map((c) => (
-                      <th key={c} className="border-b px-3 py-1.5 text-left font-semibold tabular"
-                        style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.rows.map((row, i) => (
-                    <tr key={i}>
-                      {row.map((v, j) => (
-                        <td key={j} className="border-b px-3 py-1 tabular"
-                          style={{ borderColor: "var(--gridline)", color: "var(--text-primary)" }}>
-                          {v === null ? "∅" : String(v)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+      {answer?.kind === "rows" && <ResultCard result={answer.result} />}
+      {answer?.kind === "plan" && <QueryPlanCard plan={answer.plan} />}
+
+      {selectedId && (
+        <BenchmarkCard key={selectedId} experimentId={selectedId} onOpen={openQuery} />
       )}
     </div>
+  );
+}
+
+function ResultCard({ result }: { result: QueryResult }) {
+  return (
+    <Card title="Result">
+      {result.rows.length === 0 ? (
+        <Empty>No rows.</Empty>
+      ) : (
+        <div className="max-h-[420px] overflow-auto">
+          <table className="w-full border-collapse text-xs">
+            <thead className="sticky top-0" style={{ background: "var(--surface-1)" }}>
+              <tr>
+                {result.columns.map((c) => (
+                  <th key={c} className="border-b px-3 py-1.5 text-left font-semibold tabular"
+                    style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.rows.map((row, i) => (
+                <tr key={i}>
+                  {row.map((v, j) => (
+                    <td key={j} className="border-b px-3 py-1 tabular"
+                      style={{ borderColor: "var(--gridline)", color: "var(--text-primary)" }}>
+                      {v === null ? "∅" : String(v)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }

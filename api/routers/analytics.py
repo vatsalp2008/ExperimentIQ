@@ -1,4 +1,4 @@
-"""Metric catalog, power calculator, causal-inference demo, and read-only SQL."""
+"""Metric catalog, power calculator, causal-inference demo, and the SQL Explorer."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -8,8 +8,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import analysis
+import benchmark
+import query_plan
 from api.schemas import (
-    CausalOut, InterferenceOut, MetricOut, PowerOut, QueryResult, ScenarioOut,
+    BenchmarkOut, CausalOut, InterferenceOut, MetricOut, PlanOut, PowerOut, QueryResult,
+    ScenarioOut,
 )
 from db import marts_exist, read_conn
 from simulator import scenarios
@@ -122,6 +125,28 @@ def run_query(req: QueryRequest):
     # JSON-safe: stringify anything that isn't a primitive (dates, decimals).
     safe = [[_json_safe(v) for v in row] for row in rows]
     return QueryResult(columns=columns, rows=safe, row_count=len(safe), truncated=truncated)
+
+
+@router.post("/query/explain", response_model=PlanOut)
+def explain_query(req: QueryRequest):
+    """Run one read-only statement and report what DuckDB did, step by step."""
+    with _conn_for(req.sql) as con:
+        try:
+            return query_plan.explain(con, req.sql)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.get("/benchmark/{experiment_id}", response_model=BenchmarkOut)
+def compare_raw_with_mart(experiment_id: str):
+    """Time the same question on raw events and on the dbt mart."""
+    if not marts_exist():
+        raise HTTPException(status_code=503, detail="warehouse not built")
+    with read_conn() as con:
+        try:
+            return benchmark.run(con, experiment_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
 
 
 def _json_safe(v):

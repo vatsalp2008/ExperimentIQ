@@ -58,6 +58,8 @@ class BenchmarkResult:
     mart_ms: float
     speedup: float
     rows_match: bool         # False means the marts are stale: rebuild with dbt
+    raw_sql: str             # both queries with the id filled in, ready to paste
+    mart_sql: str
 
 
 def _same_rows(a: list[tuple], b: list[tuple]) -> bool:
@@ -65,6 +67,10 @@ def _same_rows(a: list[tuple], b: list[tuple]) -> bool:
         x[0] == y[0] and x[1] == y[1] and math.isclose(x[2], y[2], rel_tol=1e-9)
         for x, y in zip(a, b)
     )
+
+
+def _filled_in(sql: str, experiment_id: str) -> str:
+    return sql.replace("$experiment_id", "'" + experiment_id.replace("'", "''") + "'")
 
 
 def run(con: duckdb.DuckDBPyConnection, experiment_id: str, runs: int = 5) -> BenchmarkResult:
@@ -90,4 +96,6 @@ def run(con: duckdb.DuckDBPyConnection, experiment_id: str, runs: int = 5) -> Be
         mart_ms=mart_ms,
         speedup=raw_ms / mart_ms,
         rows_match=_same_rows(raw_rows, mart_rows),
+        raw_sql=_filled_in(RAW_SQL, experiment_id),
+        mart_sql=_filled_in(MART_SQL, experiment_id),
     )

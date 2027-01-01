@@ -287,6 +287,32 @@ export interface QueryResult {
   truncated: boolean;
 }
 
+// One step of what DuckDB did to answer a query.
+export interface PlanStep {
+  depth: number; // a step works on the rows of the deeper steps below it
+  name: string; // DuckDB's name for it, such as HASH_JOIN
+  detail: string;
+  rows: number; // rows it handed on
+  rows_read: number | null; // only for scans: rows it had to look at
+  ms: number; // added up over all threads
+}
+
+export interface QueryPlan {
+  total_ms: number;
+  steps: PlanStep[]; // the last step first
+}
+
+// One question, answered from raw events and from the dbt mart.
+export interface Benchmark {
+  n_events: number;
+  raw_ms: number;
+  mart_ms: number;
+  speedup: number;
+  rows_match: boolean; // false: the mart is out of date
+  raw_sql: string;
+  mart_sql: string;
+}
+
 // Validation errors arrive as a list, one entry per bad field. Messages written for
 // this app say what is wrong by themselves; the generic ones need the field's name.
 function readable(detail: unknown): string {
@@ -343,6 +369,9 @@ export const api = {
     ),
   query: (sql: string) =>
     req<QueryResult>("/query", { method: "POST", body: JSON.stringify({ sql }) }),
+  explain: (sql: string) =>
+    req<QueryPlan>("/query/explain", { method: "POST", body: JSON.stringify({ sql }) }),
+  benchmark: (id: string) => req<Benchmark>(`/benchmark/${id}`),
   registry: () => req<RegistryExperiment[]>("/registry/experiments"),
   userAssignments: (userId: string) =>
     req<{ user_id: string; assignments: AssignmentLookup[] }>(`/users/${userId}/assignments`),

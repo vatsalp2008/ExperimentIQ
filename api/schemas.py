@@ -354,6 +354,33 @@ class QueryResult(BaseModel):
     truncated: bool
 
 
+class PlanStepOut(BaseModel):
+    depth: int                  # a step works on the rows of the deeper steps below it
+    name: str                   # DuckDB's name for it, such as HASH_JOIN
+    detail: str
+    rows: int                   # rows it handed on
+    rows_read: int | None       # only for scans: rows it had to look at
+    ms: float                   # added up over all threads
+
+
+class PlanOut(BaseModel):
+    """What DuckDB did to answer a query."""
+    total_ms: float             # how long the query took
+    steps: list[PlanStepOut]    # the last step first
+
+
+class BenchmarkOut(BaseModel):
+    """One question, answered from raw events and from the dbt mart."""
+    experiment_id: str
+    n_events: int
+    raw_ms: float
+    mart_ms: float
+    speedup: float
+    rows_match: bool            # False: the marts are out of date
+    raw_sql: str                # both ready to run
+    mart_sql: str
+
+
 def _test_out(t) -> TestResultOut:
     return TestResultOut(
         method=t.method, statistic=t.statistic, p_value=t.p_value,

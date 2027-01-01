@@ -117,7 +117,8 @@ checks that both queries return the same rows before it reports a speedup.
 | 228k (default demo) | 30 ms | 0.55 ms | **55×** |
 | 2.28M (200,000 users) | 144 ms | 1.5 ms | **93×** |
 
-Best of repeated runs on a 12-core laptop.
+Best of repeated runs on a 12-core laptop. The dashboard's SQL Explorer measures the
+same on your own data, and its query plan shows where the raw query spends its time.
 
 ---
 
@@ -169,6 +170,9 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/results/{id}/sequential` | The primary metric after every day, against the planned interim looks |
 | GET | `/meta/metrics` · `/meta/scenarios` · `/meta/power` | Metrics an experiment can use · what can be simulated · sample-size calculator |
 | GET | `/health` · `/health/srm/{id}` · `/health/late/{id}` | Service liveness · SRM pre-check · late-arriving events |
+| GET | `/causal/{id}` · `/interference` | The causal methods · the interference demos |
+| POST | `/query` · `/query/explain` | One read-only SQL statement · its query plan, with rows and time per step |
+| GET | `/benchmark/{id}` | One question asked of the raw events and of the mart, timed |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
 | GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | Stateless variant lookup (consistent hashing) |
@@ -197,7 +201,8 @@ power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Dia
 novelty-decay curve, assignment balance over time, late-arriving events), **Causal** (DiD with both groups
 before and after a launch and a parallel-trends chart, PSM with a covariate-balance
 chart, and Synthetic Control with a treated-vs-synthetic trajectory), **Interference** (cluster-randomization design effect + spillover
-scatter), and **SQL Explorer** (read-only queries against DuckDB).
+scatter), and **SQL Explorer** (read-only queries against DuckDB with ready-made ones to
+start from, the query plan, and raw events timed against the mart).
 
 ## Kafka streaming
 
@@ -263,6 +268,7 @@ experimentiq/
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
+├── query_plan.py         # what DuckDB did to answer a query, for any DuckDB version
 ├── registry.py           # experiment version history
 ├── experiment_data.py    # simulated data for experiments you create
 ├── db.py                 # every DuckDB connection: many readers or one writer

@@ -29,6 +29,12 @@ def test_a_mismatch_is_reported_not_hidden(con, monkeypatch):
     assert not benchmark.run(con, DEMO_EXPERIMENT_ID, runs=1).rows_match
 
 
+def test_the_queries_it_hands_out_run_as_they_are(con):
+    res = benchmark.run(con, DEMO_EXPERIMENT_ID, runs=1)
+    raw, mart = (con.execute(sql).fetchall() for sql in (res.raw_sql, res.mart_sql))
+    assert raw and benchmark._same_rows(raw, mart)
+
+
 def test_unknown_experiment_is_an_error(con):
     with pytest.raises(ValueError):
         benchmark.run(con, "nope", runs=1)
