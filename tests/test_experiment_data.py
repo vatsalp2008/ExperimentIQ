@@ -7,9 +7,11 @@ from concurrent.futures import ProcessPoolExecutor
 import duckdb
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
 import analysis
 import benchmark
+import cli
 import db
 import experiment_data
 from config import DUCKDB_PATH, ROOT
@@ -139,10 +141,18 @@ def _raw_counts(experiment_id):
         ).fetchone()
 
 
+def test_without_events_every_readout_says_what_is_missing(client, new_experiment):
+    """Regression: the SRM check blamed missing assignments, even if there were some."""
+    for readout in ("results/{}", "results/{}/sequential", "health/srm/{}", "causal/{}", "benchmark/{}"):
+        r = client.get(readout.format(new_experiment))
+        assert r.status_code == 404 and "no events" in r.json()["detail"], readout
+    for command in ("run-experiment", "causal-demo", "sql-benchmark"):
+        result = CliRunner().invoke(cli.app, [command, "--experiment-id", new_experiment])
+        assert result.exit_code == 1 and "no events" in result.output, command
+
+
 def test_generated_data_gives_results_and_leaves_the_demo_alone(client, new_experiment):
     demo = client.get("/results/exp_001").json()
-    assert client.get(f"/results/{new_experiment}").status_code == 404
-
     r = client.post(f"/experiments/{new_experiment}/data",
                     json={"scenario": "harmful", "n_users": 2_000, "n_days": 7})
     assert r.status_code == 201, r.text

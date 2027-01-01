@@ -40,7 +40,7 @@ def srm_check(experiment_id: str):
         ).fetchone()
     control_n, treatment_n = (row[0] or 0), (row[1] or 0)
     if control_n + treatment_n == 0:
-        raise HTTPException(status_code=404, detail="no assignments for experiment")
+        raise HTTPException(status_code=404, detail=str(analysis.NoEvents(experiment_id)))
     r = srm.check(control_n, treatment_n, expected_split=config.traffic_split)
     return SRMOut(
         is_srm=r.is_srm, chi2_stat=r.chi2_stat, p_value=r.p_value,

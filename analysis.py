@@ -23,6 +23,20 @@ from stats_engine import (
 from stats_engine.causal import did, psm, synthetic_control
 
 
+class NotAnalysable(ValueError):
+    """This experiment has no readout. The message says why."""
+
+
+class NoEvents(NotAnalysable):
+    """Users may already be assigned, but nothing they did is in the models."""
+
+    def __init__(self, experiment_id: str) -> None:
+        super().__init__(
+            f"the models have no events for experiment '{experiment_id}' yet "
+            "(after loading some, run `make dbt-build`)"
+        )
+
+
 @dataclass(frozen=True)
 class ExperimentConfig:
     """The parts of an experiment's definition that the analysis depends on."""
@@ -41,7 +55,7 @@ def load_config(con: duckdb.DuckDBPyConnection, experiment_id: str) -> Experimen
         [experiment_id],
     ).fetchone()
     if row is None:
-        raise ValueError(f"unknown experiment '{experiment_id}'")
+        raise NotAnalysable(f"unknown experiment '{experiment_id}'")
     primary, guardrails, split, min_effect, start, end = row
     return ExperimentConfig(
         primary_metric=primary,
@@ -90,12 +104,12 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         ).df()
 
     if m.empty:
-        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+        raise NoEvents(experiment_id)
 
     control = m[m.variant == "control"]
     treatment = m[m.variant == "treatment"]
     if min(len(control), len(treatment)) < 2:
-        raise ValueError(
+        raise NotAnalysable(
             f"experiment '{experiment_id}' needs at least two users in each group"
         )
 
@@ -210,7 +224,7 @@ def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialRea
             {"id": experiment_id},
         ).df()
     if totals.empty:
-        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+        raise NoEvents(experiment_id)
 
     metric = metrics.get(config.primary_metric)
     start = pd.Timestamp(config.start_date or totals.event_date.min()).normalize()
@@ -390,7 +404,7 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
             [experiment_id],
         ).df()
     if m.empty:
-        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+        raise NoEvents(experiment_id)
 
     # --- DiD: pre-period = pre_exp_revenue, post = in-experiment revenue. -----
     treated = (m.variant == "treatment").astype(int)

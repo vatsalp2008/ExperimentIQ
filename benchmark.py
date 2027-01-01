@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from analysis import NoEvents
+
 RAW_SQL = """\
 with clean_events as (
     select *, row_number() over (partition by event_id order by received_at) as rn
@@ -74,7 +76,7 @@ def _filled_in(sql: str, experiment_id: str) -> str:
 
 
 def run(con: duckdb.DuckDBPyConnection, experiment_id: str, runs: int = 5) -> BenchmarkResult:
-    """Time both queries on ``con``. Raises ValueError if there is nothing to compare."""
+    """Time both queries on ``con``. Raises NoEvents if there is nothing to compare."""
     params = {"experiment_id": experiment_id}
 
     def best_ms(sql: str) -> tuple[float, list[tuple]]:
@@ -87,7 +89,7 @@ def run(con: duckdb.DuckDBPyConnection, experiment_id: str, runs: int = 5) -> Be
 
     mart_ms, mart_rows = best_ms(MART_SQL)
     if not mart_rows:
-        raise ValueError(f"no metrics found for experiment '{experiment_id}'")
+        raise NoEvents(experiment_id)
     raw_ms, raw_rows = best_ms(RAW_SQL)
     return BenchmarkResult(
         experiment_id=experiment_id,

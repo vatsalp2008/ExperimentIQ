@@ -16,6 +16,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+from typer.core import TyperGroup
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
@@ -34,8 +35,22 @@ from simulator.sink import DuckDBSink, KafkaSink
 from simulator.user_profiles import generate_covariates, generate_users
 from stats_engine import power as power_mod
 
-app = typer.Typer(add_completion=False, help="ExperimentIQ CLI")
 console = Console()
+
+
+class _Commands(TyperGroup):
+    """Some errors only mean that a step is missing. Those print what to do, not a
+    traceback."""
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except (analysis.NotAnalysable, WarehouseUnavailable) as e:
+            console.print(f"[red]{e}[/]")
+            raise typer.Exit(1)
+
+
+app = typer.Typer(cls=_Commands, add_completion=False, help="ExperimentIQ CLI")
 
 
 @app.command()
@@ -225,7 +240,7 @@ def generate_data(
     except experiment_data.DataExistsError as e:
         console.print(f"[red]{e}.[/] Add --replace to start over.")
         raise typer.Exit(1)
-    except (ValueError, WarehouseUnavailable) as e:
+    except ValueError as e:
         console.print(f"[red]{e}[/]")
         raise typer.Exit(1)
     title, color = _VERDICTS[loaded.scenario.expected_verdict]
