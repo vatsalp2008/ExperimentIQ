@@ -11,7 +11,6 @@ from __future__ import annotations
 import time
 
 import duckdb
-import pandas as pd
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -322,18 +321,13 @@ def _consume_into_duckdb(idle_timeout: float, expected: int | None) -> int:
     """Drain the events topic into raw.events. Returns rows loaded."""
     from simulator import kafka_io
 
-    batch: list[dict] = []
-    for rec in kafka_io.consume_events(idle_timeout=idle_timeout, max_records=expected):
-        batch.append(rec)
-    if not batch:
+    events = kafka_io.records_to_frame(
+        kafka_io.consume_events(idle_timeout=idle_timeout, max_records=expected)
+    )
+    if events.empty:
         return 0
-    df = pd.DataFrame(batch)
-    df["ts"] = pd.to_datetime(df["ts"])
-    df["received_at"] = pd.to_datetime(df["received_at"])
-    df["revenue"] = pd.to_numeric(df["revenue"], errors="coerce")
-    df["is_bot"] = df["is_bot"].astype(bool)
     sink = DuckDBSink(reset=False)  # append; keep dimension tables
-    n = sink.write("events", df)
+    n = sink.write("events", events)
     sink.close()
     return n
 
@@ -391,7 +385,7 @@ def kafka_roundtrip(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
 
     console.print(f"Producing [bold]{len(events):,}[/] events → Kafka…")
     published = KafkaSink().write("events", events)
-    console.print(f"Consuming back from Kafka → DuckDB…")
+    console.print("Consuming back from Kafka → DuckDB…")
     loaded = _consume_into_duckdb(idle_timeout=6.0, expected=published)
 
     ok = loaded == published

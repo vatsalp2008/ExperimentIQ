@@ -16,6 +16,19 @@ export const COLORS = {
 export const variantColor = (variant: string) =>
   variant === "treatment" ? COLORS.treatment : COLORS.control;
 
+// Recessive axis / grid styling shared across charts (dataviz: muted chrome).
+export const axisProps = {
+  tick: { fill: COLORS.muted, fontSize: 11 },
+  stroke: COLORS.baseline,
+  tickLine: false,
+} as const;
+
+export const gridProps = {
+  stroke: COLORS.gridline,
+  strokeDasharray: "0",
+  vertical: false,
+} as const;
+
 // Ship verdict: color + icon + label (never color alone).
 export const VERDICTS = {
   ship: { color: COLORS.good, label: "Ship", icon: "✓" },

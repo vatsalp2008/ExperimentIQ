@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
-from typing import Iterator
+from typing import Iterable, Iterator
 
 import pandas as pd
 
@@ -40,6 +40,19 @@ def serialize(record: dict) -> bytes:
 
 def deserialize(payload: bytes) -> dict:
     return json.loads(payload.decode("utf-8"))
+
+
+def records_to_frame(records: Iterable[dict]) -> pd.DataFrame:
+    """Rebuild the typed events frame from consumed JSON records.
+
+    JSON has no timestamps, so ``ts`` and ``received_at`` arrive as text.
+    """
+    df = pd.DataFrame(records, columns=EVENT_COLUMNS)
+    df["ts"] = pd.to_datetime(df["ts"], format="ISO8601")
+    df["received_at"] = pd.to_datetime(df["received_at"], format="ISO8601")
+    df["revenue"] = pd.to_numeric(df["revenue"], errors="coerce")
+    df["is_bot"] = df["is_bot"].astype(bool)
+    return df
 
 
 def make_producer():

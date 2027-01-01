@@ -1,5 +1,3 @@
-import { COLORS } from "../lib/theme";
-
 // Recharts 3 passes these to a custom tooltip `content`; type them locally
 // (the library's exported TooltipProps no longer carries payload/label).
 interface TooltipEntry { name?: string; value?: number | string; color?: string }
@@ -8,19 +6,6 @@ interface TooltipRenderProps {
   label?: string | number;
   payload?: TooltipEntry[];
 }
-
-// Recessive axis / grid styling shared across charts (dataviz: muted chrome).
-export const axisProps = {
-  tick: { fill: COLORS.muted, fontSize: 11 },
-  stroke: COLORS.baseline,
-  tickLine: false,
-} as const;
-
-export const gridProps = {
-  stroke: COLORS.gridline,
-  strokeDasharray: "0",
-  vertical: false,
-} as const;
 
 export function ChartTooltip({ active, payload, label }: TooltipRenderProps) {
   if (!active || !payload?.length) return null;

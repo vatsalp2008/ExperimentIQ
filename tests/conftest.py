@@ -28,6 +28,27 @@ def pytest_sessionfinish():
     shutil.rmtree(_TMP, ignore_errors=True)
 
 
+def _require(name: str, reachable: bool) -> None:
+    """Skip a test whose optional service is down.
+
+    CI starts every service first and sets this variable, so there a missing
+    service fails the run instead of quietly skipping the test.
+    """
+    if reachable:
+        return
+    message = f"{name} is not running (start it with `make up`)"
+    if os.environ.get("EXPERIMENTIQ_REQUIRE_SERVICES"):
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+@pytest.fixture(scope="session")
+def kafka():
+    from simulator import kafka_io
+
+    _require("Kafka", kafka_io.broker_reachable(timeout=3))
+
+
 @pytest.fixture(scope="session")
 def warehouse():
     """The demo experiment, simulated and built by dbt into a temporary DuckDB."""

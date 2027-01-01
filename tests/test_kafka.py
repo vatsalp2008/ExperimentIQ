@@ -1,14 +1,12 @@
-"""Kafka path: serialization unit test (always runs) + a broker round-trip
-integration test (skipped when no broker is reachable)."""
+"""Kafka path: serialization (always runs) + a real round trip (needs a broker)."""
 import uuid
 from datetime import datetime
 
 import pandas as pd
-import pytest
 
 from simulator import kafka_io
-
-pytestmark = pytest.mark.filterwarnings("ignore")
+from simulator.ecommerce_simulator import SimConfig, build_assignments, generate_events
+from simulator.user_profiles import generate_users
 
 
 def test_serialize_roundtrip_handles_datetime_and_none():
@@ -29,37 +27,23 @@ def test_serialize_roundtrip_handles_datetime_and_none():
     assert kafka_io.deserialize(kafka_io.serialize(rec2))["revenue"] is None
 
 
-def _make_events(n: int) -> pd.DataFrame:
-    now = datetime(2026, 6, 1, 12, 0)
-    return pd.DataFrame({
-        "event_id": [str(uuid.uuid4()) for _ in range(n)],
-        "user_id": [f"u{i}" for i in range(n)],
-        "session_id": [f"s{i}" for i in range(n)],
-        "event_type": ["pageview"] * n,
-        "page": ["/p"] * n,
-        "revenue": [None] * n,
-        "ts": [now] * n,
-        "device_type": ["mobile"] * n,
-        "country": ["US"] * n,
-        "is_bot": [False] * n,
-        "received_at": [now] * n,
-    })
+def test_events_come_back_from_the_broker_unchanged(kafka):
+    """Same events out as in, so the streamed path gives the same readout as
+    loading DuckDB directly. The topic is unique, so runs can't see each other."""
+    cfg = SimConfig(n_users=300, n_days=5)
+    users = generate_users(cfg.n_users)
+    sent = generate_events(users, build_assignments(users, cfg), cfg)
+    run = uuid.uuid4().hex[:8]
+    topic, group = f"test-events-{run}", f"test-group-{run}"
 
-
-@pytest.mark.skipif(
-    not kafka_io.broker_reachable(timeout=3),
-    reason="no Kafka broker reachable (run `make up`)",
-)
-def test_broker_roundtrip_isolated_topic():
-    topic = f"test-events-{uuid.uuid4().hex[:8]}"
-    group = f"test-group-{uuid.uuid4().hex[:8]}"
-    n = 50
-
-    published = kafka_io.publish_events(_make_events(n), topic=topic)
-    assert published == n
-
-    consumed = list(
-        kafka_io.consume_events(topic=topic, group_id=group, idle_timeout=6.0, max_records=n)
+    assert kafka_io.publish_events(sent, topic=topic) == len(sent)
+    received = kafka_io.records_to_frame(
+        kafka_io.consume_events(
+            topic=topic, group_id=group, idle_timeout=6.0, max_records=len(sent)
+        )
     )
-    assert len(consumed) == n
-    assert {c["event_type"] for c in consumed} == {"pageview"}
+
+    def ordered(df):
+        return df[kafka_io.EVENT_COLUMNS].sort_values("event_id", ignore_index=True)
+
+    pd.testing.assert_frame_equal(ordered(received), ordered(sent), check_dtype=False)

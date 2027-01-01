@@ -5,8 +5,8 @@ import {
 import { useStore } from "../lib/store";
 import type { Decision, TestResult } from "../lib/api";
 import { Badge, Card, Empty, Stat } from "../components/ui";
-import { ChartTooltip, axisProps, gridProps } from "../components/charts";
-import { CHECKS, COLORS, VERDICTS, significance } from "../lib/theme";
+import { ChartTooltip } from "../components/charts";
+import { CHECKS, COLORS, VERDICTS, significance, axisProps, gridProps } from "../lib/theme";
 import { useLiveMetrics } from "../hooks/useLiveMetrics";
 
 // Horizontal confidence-interval bar for one metric (its own local scale).

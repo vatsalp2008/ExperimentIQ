@@ -62,9 +62,9 @@ api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
 
 # --- Kafka streaming ----------------------------------------------------------
-up:  ## Start the Kafka broker (KRaft, single node)
-	docker compose up -d
-	@echo "Kafka starting on localhost:9092 — give it ~15s, then: make kafka-roundtrip"
+up:  ## Start the Kafka broker and wait until it is ready
+	docker compose up -d --wait
+	@echo "Kafka is ready on localhost:9092. Next: make kafka-roundtrip"
 
 down:  ## Stop and remove the Kafka broker
 	docker compose down

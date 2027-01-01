@@ -1,5 +1,7 @@
 # ExperimentIQ
 
+[![CI](https://github.com/vatsalp2008/ExperimentIQ/actions/workflows/ci.yml/badge.svg)](https://github.com/vatsalp2008/ExperimentIQ/actions/workflows/ci.yml)
+
 **End-to-end A/B testing & causal-inference platform with a SQL-native analytics
 backbone.** ExperimentIQ takes an experiment from synthetic event generation
 through a dbt transformation layer to a statistically rigorous readout —
@@ -61,7 +63,8 @@ a Kafka topic instead.
 
 Every method with a trusted reference is validated against it (scipy /
 statsmodels) in `tests/`. Tests build their own temporary warehouse, so they never
-touch yours.
+touch yours. CI runs the whole suite on every push, including the dbt build and a
+live Kafka broker.
 
 ---
 
@@ -163,7 +166,8 @@ make down              # stop the broker
 
 The streamed data flows through the *same* dbt models and statistical engine, so
 `make dbt-build && make run-experiment` produces an identical readout to the
-direct path — verified in the round-trip test.
+direct path. A test sends simulated events through a real broker and checks that
+every column comes back unchanged.
 
 ## Quick start
 
@@ -204,6 +208,7 @@ experimentiq/
 ├── api/                  # FastAPI backend: routers/, ws/, schemas, db
 ├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
 ├── tests/                # oracle-checked pytest suite (stats + API + Kafka)
+├── .github/workflows/    # CI: tests, dbt build, Kafka, dashboard lint + build
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)

@@ -6,8 +6,8 @@ import {
 import { api, type Causal } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Card, Empty, Stat } from "../components/ui";
-import { ChartTooltip, LegendChip, axisProps, gridProps } from "../components/charts";
-import { COLORS } from "../lib/theme";
+import { ChartTooltip, LegendChip } from "../components/charts";
+import { COLORS, axisProps, gridProps } from "../lib/theme";
 
 export default function CausalInference() {
   const selectedId = useStore((s) => s.selectedId);

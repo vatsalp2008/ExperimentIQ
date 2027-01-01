@@ -3,8 +3,8 @@ import {
 } from "recharts";
 import { useStore } from "../lib/store";
 import { Badge, Card, Empty, Stat } from "../components/ui";
-import { ChartTooltip, LegendChip, axisProps, gridProps } from "../components/charts";
-import { COLORS } from "../lib/theme";
+import { ChartTooltip, LegendChip } from "../components/charts";
+import { COLORS, axisProps, gridProps } from "../lib/theme";
 
 function SRMCard() {
   const results = useStore((s) => s.results);

@@ -4,8 +4,8 @@ import {
 } from "recharts";
 import { api, type Interference } from "../lib/api";
 import { Badge, Card, Empty, Stat } from "../components/ui";
-import { ChartTooltip, LegendChip, axisProps, gridProps } from "../components/charts";
-import { COLORS, significance } from "../lib/theme";
+import { ChartTooltip, LegendChip } from "../components/charts";
+import { COLORS, significance, axisProps, gridProps } from "../lib/theme";
 
 export default function InterferencePanel() {
   const [data, setData] = useState<Interference | null>(null);
