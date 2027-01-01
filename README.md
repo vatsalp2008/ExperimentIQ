@@ -168,7 +168,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, novelty, verdict |
 | GET | `/results/{id}/sequential` | The primary metric after every day, against the planned interim looks |
 | GET | `/meta/metrics` · `/meta/scenarios` · `/meta/power` | Metrics an experiment can use · what can be simulated · sample-size calculator |
-| GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
+| GET | `/health` · `/health/srm/{id}` · `/health/late/{id}` | Service liveness · SRM pre-check · late-arriving events |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
 | GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | Stateless variant lookup (consistent hashing) |
@@ -194,7 +194,7 @@ data for them, lifecycle actions, power calculator),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, when the experiment could have been stopped, a
 power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
-novelty-decay curve, assignment balance over time), **Causal** (DiD with both groups
+novelty-decay curve, assignment balance over time, late-arriving events), **Causal** (DiD with both groups
 before and after a launch and a parallel-trends chart, PSM with a covariate-balance
 chart, and Synthetic Control with a treated-vs-synthetic trajectory), **Interference** (cluster-randomization design effect + spillover
 scatter), and **SQL Explorer** (read-only queries against DuckDB).

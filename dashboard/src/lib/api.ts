@@ -165,6 +165,20 @@ export interface Sequential {
   always_valid_stop: number | null;
 }
 
+// Events that reached the warehouse more than 24 hours after they happened.
+export interface LateGroup {
+  variant: string;
+  total_events: number;
+  late_events: number;
+  late_rate: number;
+}
+
+export interface LateArrivals {
+  slowest_hours: number;
+  groups: LateGroup[];
+  days: (LateGroup & { date: string })[];
+}
+
 export interface TimeseriesPoint {
   variant: string;
   event_date: string;
@@ -316,6 +330,7 @@ export const api = {
     req<Experiment>(`/experiments/${id}/${action}`, { method: "POST" }),
   results: (id: string) => req<Results>(`/results/${id}`),
   sequential: (id: string) => req<Sequential>(`/results/${id}/sequential`),
+  lateArrivals: (id: string) => req<LateArrivals>(`/health/late/${id}`),
   timeseries: (id: string) => req<TimeseriesPoint[]>(`/experiments/${id}/timeseries`),
   causal: (id: string) => req<Causal>(`/causal/${id}`),
   interference: () => req<Interference>("/interference"),

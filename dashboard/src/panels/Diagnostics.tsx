@@ -4,8 +4,9 @@ import {
 import { useStore } from "../lib/store";
 import { Badge, Card, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
+import { LateArrivalsCard } from "../components/LateArrivalsCard";
 import { NoResults } from "../components/NoResults";
-import { COLORS, axisProps, gridProps } from "../lib/theme";
+import { COLORS, axisProps, gridProps, referenceLine, valueAxis } from "../lib/theme";
 
 function SRMCard() {
   const results = useStore((s) => s.results);
@@ -22,7 +23,7 @@ function SRMCard() {
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Observed split" value={srm.observed_split.toFixed(4)} sub={`expected ${srm.expected_split.toFixed(2)}`} />
         <Stat label="χ²" value={srm.chi2_stat.toFixed(2)} />
-        <Stat label="p-value" value={srm.p_value.toFixed(3)} accent={color} />
+        <Stat label="p-value" value={srm.p_value.toFixed(3)} />
       </div>
     </Card>
   );
@@ -33,7 +34,7 @@ function NoveltyCard() {
   if (!results?.novelty) return null;
   const n = results.novelty;
   const metric = results.metrics.find((m) => m.name === n.metric);
-  const data = n.effect_by_week.map((e, i) => ({ week: `wk ${i}`, effect: e }));
+  const data = n.effect_by_week.map((effect, i) => ({ week: i + 1, effect }));
   const size = n.decay_ratio === null ? "effect gone" : `${n.decay_ratio.toFixed(2)}×`;
   const badge = {
     none: { color: COLORS.good, icon: "✓", label: "stable" },
@@ -49,15 +50,21 @@ function NoveltyCard() {
           {n.status === "possible" && `the drop could be noise${n.p_value === null ? "" : ` (p = ${n.p_value.toFixed(2)})`}`}
         </span>
       </div>
-      <ResponsiveContainer width="100%" height={200}>
-        <LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
+        <LegendChip color={COLORS.treatment} label="effect in that week" />
+        <LegendChip color={COLORS.textSecondary} label="average of the later half" dashed />
+      </div>
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={data} margin={{ top: 8, right: 52, bottom: 4, left: 4 }}>
           <CartesianGrid {...gridProps} />
-          <XAxis dataKey="week" {...axisProps} />
-          <YAxis {...axisProps} width={64} />
-          <ReferenceLine y={n.stabilised_effect} stroke={COLORS.baseline} strokeDasharray="4 3"
-            label={{ value: "stabilised", position: "insideTopRight", fill: COLORS.muted, fontSize: 10 }} />
-          <Tooltip content={<ChartTooltip />} />
-          <Line type="monotone" dataKey="effect" name="treatment effect" stroke={COLORS.treatment} strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
+          <XAxis dataKey="week" {...axisProps} label={{ value: "week", position: "insideBottom", offset: -2, fill: COLORS.muted, fontSize: 11 }} />
+          <YAxis {...valueAxis([...n.effect_by_week, n.stabilised_effect])} width={52} />
+          <ReferenceLine y={0} stroke={COLORS.baseline} />
+          <ReferenceLine y={n.stabilised_effect} {...referenceLine}
+            label={{ value: n.stabilised_effect.toPrecision(2).replace("-", "−"), position: "right", offset: 10, fill: COLORS.textSecondary, fontSize: 11 }} />
+          <Tooltip content={<ChartTooltip unit="week" />} />
+          <Line dataKey="effect" name="effect" stroke={COLORS.treatment} strokeWidth={2}
+            dot={{ r: 4, fill: COLORS.treatment, stroke: COLORS.surface, strokeWidth: 2 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </Card>
@@ -74,7 +81,7 @@ function BalanceCard() {
     row[p.variant as "control" | "treatment"] = p.active_users;
     byDate.set(p.event_date, row);
   }
-  const data = [...byDate.values()].map((r, i) => ({ ...r, day: i }));
+  const data = [...byDate.values()].map((r, i) => ({ ...r, day: i + 1 }));
   return (
     <Card title="Assignment balance over time" subtitle="Daily active users per variant — should track together">
       <div className="mb-2 flex gap-4">
@@ -85,10 +92,10 @@ function BalanceCard() {
         <LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
           <CartesianGrid {...gridProps} />
           <XAxis dataKey="day" {...axisProps} label={{ value: "day", position: "insideBottom", offset: -2, fill: COLORS.muted, fontSize: 11 }} />
-          <YAxis {...axisProps} width={56} />
-          <Tooltip content={<ChartTooltip />} />
-          <Line type="monotone" dataKey="control" stroke={COLORS.control} strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line type="monotone" dataKey="treatment" stroke={COLORS.treatment} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <YAxis {...valueAxis(timeseries.map((p) => p.active_users))} width={56} />
+          <Tooltip content={<ChartTooltip unit="day" />} />
+          <Line dataKey="control" stroke={COLORS.control} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line dataKey="treatment" stroke={COLORS.treatment} strokeWidth={2} dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </Card>
@@ -105,6 +112,7 @@ export default function Diagnostics() {
         <NoveltyCard />
         <BalanceCard />
       </div>
+      <LateArrivalsCard results={results} />
     </div>
   );
 }

@@ -116,6 +116,24 @@ class SRMOut(BaseModel):
     treatment_n: int
 
 
+class LateGroupOut(BaseModel):
+    """Events that reached the warehouse more than 24 hours after they happened."""
+    variant: str
+    total_events: int
+    late_events: int
+    late_rate: float
+
+
+class LateDayOut(LateGroupOut):
+    date: date
+
+
+class LateArrivalsOut(BaseModel):
+    slowest_hours: float        # until then, a day's numbers can still change
+    groups: list[LateGroupOut]
+    days: list[LateDayOut]
+
+
 class CUPEDOut(BaseModel):
     theta: float
     correlation: float

@@ -58,7 +58,7 @@ export default function InterferencePanel() {
         </div>
         <div className="mt-4 grid grid-cols-4 gap-3">
           <Stat label="ICC" value={cluster.icc.toFixed(3)} sub="intra-cluster corr." />
-          <Stat label="Design effect" value={cluster.design_effect.toFixed(1)} accent={COLORS.warning} sub="variance inflation" />
+          <Stat label="Design effect" value={cluster.design_effect.toFixed(1)} sub="variance inflation" />
           <Stat label="Clusters" value={cluster.n_clusters} />
           <Stat label="Units" value={cluster.n_units.toLocaleString()} />
         </div>

@@ -4,6 +4,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+import db
 from stats_engine.sequential import obrien_fleming_boundary
 
 
@@ -129,6 +130,26 @@ def test_srm_health(client):
     r = client.get("/health/srm/exp_001")
     assert r.status_code == 200
     assert r.json()["is_srm"] is False
+
+
+def test_late_arrivals_add_up_to_what_was_loaded(client):
+    body = client.get("/health/late/exp_001").json()
+    with db.read_conn() as con:       # straight from the raw events: no bots, no copies
+        expected = con.execute(
+            "select variant, count(distinct event_id), "
+            "count(distinct event_id) filter (where received_at > ts + interval 24 hour) "
+            "from raw.events join raw.assignments using (user_id) "
+            "where not is_bot group by 1 order by 1"
+        ).fetchall()
+    assert [(g["variant"], g["total_events"], g["late_events"]) for g in body["groups"]] == expected
+    assert all(0.02 < g["late_rate"] < 0.04 for g in body["groups"])       # simulated: 3%
+    assert 48 < body["slowest_hours"] <= 72                                # up to three days
+
+    assert len(body["days"]) == 2 * 21
+    for group in body["groups"]:
+        days = [d for d in body["days"] if d["variant"] == group["variant"]]
+        assert sum(d["late_events"] for d in days) == group["late_events"]
+    assert client.get("/health/late/nope").status_code == 404
 
 
 def test_power_endpoint(client):

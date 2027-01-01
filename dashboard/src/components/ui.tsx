@@ -27,16 +27,11 @@ export function Card({ title, subtitle, children, className = "" }: {
   );
 }
 
-export function Stat({ label, value, sub, accent }: {
-  label: string;
-  value: ReactNode;
-  sub?: ReactNode;
-  accent?: string;
-}) {
+export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
     <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
       <div className="text-xs" style={{ color: "var(--text-muted)" }}>{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular" style={{ color: accent ?? "var(--text-primary)" }}>
+      <div className="mt-1 text-2xl font-semibold tabular" style={{ color: "var(--text-primary)" }}>
         {value}
       </div>
       {sub && <div className="mt-1 text-xs tabular" style={{ color: "var(--text-secondary)" }}>{sub}</div>}

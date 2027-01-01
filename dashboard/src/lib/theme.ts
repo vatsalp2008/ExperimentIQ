@@ -87,7 +87,8 @@ export function valueAxis(values: number[], { zero = true } = {}) {
   const ticks = ticksFor(Math.min(...fit), Math.max(...fit));
   return {
     ...axisProps, ticks, domain: [ticks[0], ticks[ticks.length - 1]], interval: 0,
-    tickFormatter: (v: number) => String(Number(v.toPrecision(6))).replace("-", "−"),
+    tickFormatter: (v: number) =>
+      v.toLocaleString("en-US", { maximumSignificantDigits: 6 }).replace("-", "−"),
   };
 }
 
