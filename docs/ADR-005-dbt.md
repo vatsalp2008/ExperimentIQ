@@ -16,8 +16,8 @@ staging → intermediate → marts.
 - **Testing:** data-quality tests live next to the models (built-in
   `unique`/`not_null`/`accepted_values` plus singular tests such as
   no-double-assignment and events-after-assignment).
-- **Reproducibility:** `dbt build` runs models and tests together; the same
-  models run on DuckDB now and Snowflake later with no SQL changes.
+- **Reproducibility:** `dbt build` runs models and tests together, so a data
+  problem stops the build instead of reaching a readout.
 - Raw scripts do not scale past a couple of contributors.
 
 ## Consequences

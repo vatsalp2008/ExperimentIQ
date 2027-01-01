@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 
 EventType = Literal["pageview", "click", "add_to_cart", "purchase"]
 Variant = Literal["control", "treatment"]
-ExperimentStatus = Literal["draft", "running", "stopped", "shipped", "rolled_back"]
+ExperimentStatus = Literal[
+    "draft", "running", "stopped", "shipped", "rolled_back", "archived"
+]
 
 
 class Event(BaseModel):

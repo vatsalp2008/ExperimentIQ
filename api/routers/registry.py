@@ -5,8 +5,6 @@ definition evolved, and what variant a given user is in — the variant is
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, HTTPException
 
 from api.db import read_conn, write_conn
@@ -14,129 +12,71 @@ from api.schemas import (
     AssignmentLookup, ExperimentVersion, UserAssignments, VersionPublish,
 )
 from assignment_service.hasher import assign_variant, bucket
-from registry import config_hash
+from registry import CONFIG_FIELDS, record_version
 
 router = APIRouter(tags=["registry"])
 
-_EXP_COLS = (
-    "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
-    "traffic_split, min_effect, status"
-)
+_VERSION_COLS = f"experiment_id, version, {', '.join(CONFIG_FIELDS)}, config_hash, created_at"
+
+
+def _to_version(row: tuple) -> ExperimentVersion:
+    fields = dict(zip(ExperimentVersion.model_fields, row, strict=True))
+    fields["guardrail_metrics"] = list(fields["guardrail_metrics"] or [])
+    return ExperimentVersion(**fields)
+
+
+def _latest_versions(con, where: str = "", params: list | None = None) -> list[ExperimentVersion]:
+    rows = con.execute(
+        f"select {_VERSION_COLS} from raw.experiment_versions {where} "
+        "qualify row_number() over (partition by experiment_id order by version desc) = 1 "
+        "order by experiment_id",
+        params or [],
+    ).fetchall()
+    return [_to_version(r) for r in rows]
 
 
 # --- Registry: which experiments exist, and their version history ------------
 @router.get("/registry/experiments", response_model=list[ExperimentVersion])
 def list_registry(status: str | None = None):
     """Current definition of each experiment (optionally filtered by status)."""
-    sql = f"select {_EXP_COLS} from raw.experiments"
-    params: list = []
-    if status:
-        sql += " where status = ?"
-        params.append(status)
-    sql += " order by experiment_id"
     with read_conn() as con:
-        rows = con.execute(sql, params).fetchall()
-        versions = {
-            r[0]: r[1]
-            for r in con.execute(
-                "select experiment_id, max(version) from raw.experiment_versions group by 1"
-            ).fetchall()
-        }
-    return [
-        ExperimentVersion(
-            experiment_id=r[0], name=r[1], hypothesis=r[2], primary_metric=r[3],
-            guardrail_metrics=list(r[4] or []), traffic_split=r[5], min_effect=r[6],
-            status=r[7], version=int(versions.get(r[0], 1)),
-            config_hash=config_hash(
-                r[1] or "", r[2] or "", r[3] or "", list(r[4] or []), r[5], r[6], r[7]
-            ),
-        )
-        for r in rows
-    ]
+        current = _latest_versions(con)
+    return [v for v in current if status is None or v.status == status]
 
 
 @router.get("/registry/experiments/{experiment_id}/versions", response_model=list[ExperimentVersion])
 def version_history(experiment_id: str):
     with read_conn() as con:
         rows = con.execute(
-            "select experiment_id, version, name, hypothesis, primary_metric, "
-            "guardrail_metrics, traffic_split, min_effect, status, config_hash, created_at "
-            "from raw.experiment_versions where experiment_id = ? order by version",
+            f"select {_VERSION_COLS} from raw.experiment_versions "
+            "where experiment_id = ? order by version",
             [experiment_id],
         ).fetchall()
     if not rows:
-        raise HTTPException(status_code=404, detail="experiment has no versions")
-    return [
-        ExperimentVersion(
-            experiment_id=r[0], version=r[1], name=r[2], hypothesis=r[3],
-            primary_metric=r[4], guardrail_metrics=list(r[5] or []),
-            traffic_split=r[6], min_effect=r[7], status=r[8], config_hash=r[9],
-            created_at=r[10],
-        )
-        for r in rows
-    ]
+        raise HTTPException(status_code=404, detail="experiment not found")
+    return [_to_version(r) for r in rows]
 
 
 @router.post("/registry/experiments/{experiment_id}/versions", response_model=ExperimentVersion, status_code=201)
 def publish_version(experiment_id: str, payload: VersionPublish):
-    """Publish a new version: apply the changed fields, append to history, and
-    move the 'current' pointer. A no-op change (same config hash) is rejected."""
+    """Publish a new version: apply the changed fields to the current definition and
+    append it to the history. A change that changes nothing is rejected."""
+    changes = payload.model_dump(exclude_none=True)
     with write_conn() as con:
-        cur = con.execute(
-            f"select {_EXP_COLS} from raw.experiments where experiment_id = ?",
-            [experiment_id],
+        exists = con.execute(
+            "select 1 from raw.experiments where experiment_id = ?", [experiment_id]
         ).fetchone()
-        if cur is None:
+        if not exists:
             raise HTTPException(status_code=404, detail="experiment not found")
-
-        merged = {
-            "name": payload.name if payload.name is not None else cur[1],
-            "hypothesis": payload.hypothesis if payload.hypothesis is not None else cur[2],
-            "primary_metric": payload.primary_metric if payload.primary_metric is not None else cur[3],
-            "guardrail_metrics": payload.guardrail_metrics if payload.guardrail_metrics is not None else list(cur[4] or []),
-            "traffic_split": payload.traffic_split if payload.traffic_split is not None else cur[5],
-            "min_effect": payload.min_effect if payload.min_effect is not None else cur[6],
-            "status": payload.status if payload.status is not None else cur[7],
-        }
-        new_hash = config_hash(
-            merged["name"], merged["hypothesis"] or "", merged["primary_metric"] or "",
-            merged["guardrail_metrics"], merged["traffic_split"], merged["min_effect"],
-            merged["status"],
-        )
-        latest_hash, latest_version = con.execute(
-            "select config_hash, version from raw.experiment_versions "
-            "where experiment_id = ? order by version desc limit 1",
-            [experiment_id],
-        ).fetchone() or (None, 0)
-        if new_hash == latest_hash:
+        if changes:
+            assignments = ", ".join(f"{field} = ?" for field in changes)
+            con.execute(
+                f"update raw.experiments set {assignments} where experiment_id = ?",
+                [*changes.values(), experiment_id],
+            )
+        if record_version(con, experiment_id) is None:
             raise HTTPException(status_code=409, detail="config unchanged — nothing to publish")
-
-        new_version = int(latest_version) + 1
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        con.execute(
-            "insert into raw.experiment_versions values (?,?,?,?,?,?,?,?,?,?,?)",
-            [
-                experiment_id, new_version, merged["name"], merged["hypothesis"],
-                merged["primary_metric"], merged["guardrail_metrics"],
-                merged["traffic_split"], merged["min_effect"], merged["status"],
-                new_hash, now,
-            ],
-        )
-        # Move the current pointer.
-        con.execute(
-            "update raw.experiments set name=?, hypothesis=?, primary_metric=?, "
-            "guardrail_metrics=?, traffic_split=?, min_effect=?, status=? "
-            "where experiment_id=?",
-            [
-                merged["name"], merged["hypothesis"], merged["primary_metric"],
-                merged["guardrail_metrics"], merged["traffic_split"],
-                merged["min_effect"], merged["status"], experiment_id,
-            ],
-        )
-    return ExperimentVersion(
-        experiment_id=experiment_id, version=new_version, config_hash=new_hash,
-        created_at=now, **merged,
-    )
+        return _latest_versions(con, "where experiment_id = ?", [experiment_id])[0]
 
 
 # --- Stateless assignment lookup ---------------------------------------------

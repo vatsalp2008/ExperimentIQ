@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 
 from api.db import marts_exist, read_conn, write_conn
 from api.schemas import ExperimentCreate, ExperimentOut, TimeseriesPoint
+from registry import record_version
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
 
@@ -66,6 +67,7 @@ def create_experiment(payload: ExperimentCreate):
                 payload.start_date, payload.end_date, "draft",
             ],
         )
+        record_version(con, payload.experiment_id)
     return get_experiment(payload.experiment_id)
 
 
@@ -90,7 +92,7 @@ def get_timeseries(experiment_id: str):
     ]
 
 
-_TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "shipped"}
+_TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "archived"}
 
 
 @router.post("/{experiment_id}/{action}", response_model=ExperimentOut)
@@ -107,4 +109,5 @@ def transition(experiment_id: str, action: str):
             "update raw.experiments set status = ? where experiment_id = ?",
             [_TRANSITIONS[action], experiment_id],
         )
+        record_version(con, experiment_id)
     return get_experiment(experiment_id)

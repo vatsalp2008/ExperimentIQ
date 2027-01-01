@@ -10,6 +10,7 @@ const STATUS_COLOR: Record<string, string> = {
   stopped: COLORS.warning,
   shipped: COLORS.control,
   rolled_back: COLORS.critical,
+  archived: COLORS.muted,
 };
 
 function ExperimentList() {

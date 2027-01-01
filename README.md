@@ -6,20 +6,14 @@ through a dbt transformation layer to a statistically rigorous readout —
 CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method ratio
 metrics, novelty detection, and causal inference (DiD + PSM).
 
-> **Status — Phases 1–4 complete (full stack).** Ships the tested analytical
-> spine (warehouse + dbt + simulator + statistical engine + CLI), a FastAPI
-> backend (experiment CRUD, results/health/causal/query API, live-metrics
-> WebSocket), a Kafka streaming path (KRaft broker via Docker → consumer →
-> DuckDB), **and** a React 19 + TypeScript dashboard with six panels — all
-> verified end-to-end (64 tests — 63 run + the Kafka round-trip that runs when a
-> broker is up — plus a screenshotted UI). Includes Bayesian, Synthetic-Control,
-> interference/cluster-randomization, and experiment-registry stretch goals;
-> remaining work is other stretch goals / Snowflake (see
-> [ADR-008](docs/ADR-008-phase1-deviations.md)).
+> **Status:** works end to end — simulator → DuckDB (directly, or streamed through
+> Kafka) → dbt → statistics → API and six-panel dashboard. DuckDB is the only
+> warehouse; there is no Snowflake deployment. Deliberate differences from the
+> original spec are listed in [ADR-008](docs/ADR-008-phase1-deviations.md).
 
 ---
 
-## Architecture (Phase 1)
+## Architecture
 
 ```
 [Event Simulator] ── pluggable EventSink ──► [DuckDB raw layer]
@@ -40,8 +34,8 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 ```
 
 The event transport is an `EventSink` interface; the default `DuckDBSink` loads
-straight into DuckDB (zero infra). A Kafka sink drops in behind the same
-interface later without changing the simulator.
+straight into DuckDB (zero infra), and `KafkaSink` streams the same events through
+a Kafka topic instead.
 
 ---
 
@@ -66,8 +60,8 @@ interface later without changing the simulator.
 | Interference | `stats_engine/interference.py` | Cluster randomization + design effect + spillover detection ([ADR-011](docs/ADR-011-interference.md)) |
 
 Every method with a trusted reference is validated against it (scipy /
-statsmodels) in `tests/` — **60 tests, all green** (Kafka round-trip skips
-without a broker).
+statsmodels) in `tests/`. Tests build their own temporary warehouse, so they never
+touch yours.
 
 ---
 
@@ -97,13 +91,20 @@ reproduce with `make demo`). They are the *measured* values, not aspirations.
 The verdict is one of *ship*, *keep running*, *do not ship* or *invalid*, and
 always lists the checks behind it ([ADR-013](docs/ADR-013-ship-decision.md)).
 
-**SQL optimization** (`make sql-benchmark`): the pre-aggregated `experiment_metrics`
-mart is **~7× faster** than the naive raw-events ⨝ assignments query at this data
-scale; the speedup grows with event volume.
+**SQL optimization** (`make sql-benchmark`): "revenue per user, per variant",
+answered from raw events and from the `experiment_metrics` mart. The benchmark
+checks that both queries return the same rows before it reports a speedup.
+
+| Raw events | From raw events | From the mart | Speedup |
+|---|---|---|---|
+| 228k (default demo) | 30 ms | 0.55 ms | **55×** |
+| 2.28M (200,000 users) | 144 ms | 1.5 ms | **93×** |
+
+Best of repeated runs on a 12-core laptop.
 
 ---
 
-## API (Phase 2)
+## API
 
 `make api` starts the FastAPI backend at `http://localhost:8000` (interactive
 docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
@@ -123,7 +124,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
 uses — so the API and CLI can never disagree.
 
-## Dashboard (Phase 4)
+## Dashboard
 
 A **React 19 + TypeScript** dashboard (Vite + Tailwind + Zustand + Recharts) with
 six panels, talking to the FastAPI backend. Chart colors use a CVD-validated
@@ -144,7 +145,7 @@ covariate-balance chart, and Synthetic Control with a treated-vs-synthetic
 trajectory), **Interference** (cluster-randomization design effect + spillover
 scatter), and **SQL Explorer** (read-only queries against DuckDB).
 
-## Kafka streaming (Phase 3)
+## Kafka streaming
 
 The event transport is pluggable: the default `DuckDBSink` writes straight to the
 warehouse, and `KafkaSink` publishes the event stream to a Kafka topic instead.
@@ -183,7 +184,7 @@ make dbt-build        # run all dbt models + data tests
 make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
 make causal-demo      # DiD + PSM
-make test             # statistical + API unit tests
+make test             # the full test suite
 make dbt-docs         # lineage graph
 ```
 
@@ -195,7 +196,7 @@ make dbt-docs         # lineage graph
 experimentiq/
 ├── simulator/            # user profiles, funnel simulator, pluggable sink, kafka_io
 ├── docker-compose.yml    # single-broker Kafka (KRaft) for the streaming path
-├── assignment_service/   # consistent-hashing assignment + eligibility (service later)
+├── assignment_service/   # consistent-hashing assignment + eligibility rules
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
@@ -205,7 +206,10 @@ experimentiq/
 ├── tests/                # oracle-checked pytest suite (stats + API + Kafka)
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
-├── docs/                 # ADR-001 … ADR-008
+├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
+├── registry.py           # experiment version history
+├── dbt_build.py          # runs dbt from Python
+├── docs/                 # architecture decision records (ADRs)
 ├── Makefile
 └── requirements.txt
 ```

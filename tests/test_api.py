@@ -55,6 +55,39 @@ def test_create_and_transition_experiment(client):
     assert client.post(f"/experiments/{eid}/bogus").status_code == 400
 
 
+def test_every_lifecycle_change_is_in_the_version_history(client):
+    """Regression: created experiments had no history, and start/stop left no trace."""
+    eid = f"test_{uuid.uuid4().hex[:8]}"
+    client.post("/experiments", json={"experiment_id": eid, "name": "T", "traffic_split": 0.3})
+    for action in ("start", "start", "stop", "archive"):   # the repeat changes nothing
+        assert client.post(f"/experiments/{eid}/{action}").status_code == 200
+
+    history = client.get(f"/registry/experiments/{eid}/versions").json()
+    assert [v["version"] for v in history] == [1, 2, 3, 4]
+    # Archiving a test says nothing about whether it won, so it is not "shipped".
+    assert [v["status"] for v in history] == ["draft", "running", "stopped", "archived"]
+    assert all(v["traffic_split"] == 0.3 for v in history)
+
+    current = next(
+        e for e in client.get("/registry/experiments").json() if e["experiment_id"] == eid
+    )
+    assert current["version"] == 4 and current["status"] == "archived"
+
+
+@pytest.mark.parametrize("split", [0, 1, 1.5, -0.2])
+def test_a_split_that_leaves_an_arm_empty_is_rejected(client, split):
+    r = client.post("/experiments", json={"experiment_id": "x", "name": "T", "traffic_split": split})
+    assert r.status_code == 422
+
+
+def test_a_failed_publish_changes_nothing(client):
+    before = client.get("/experiments/exp_001").json()
+    assert client.post(
+        "/registry/experiments/exp_001/versions", json={"status": "on fire"}
+    ).status_code == 422
+    assert client.get("/experiments/exp_001").json() == before
+
+
 def test_results(client):
     r = client.get("/results/exp_001")
     assert r.status_code == 200

@@ -3,7 +3,7 @@
 Replays an experiment day by day, pushing the CUMULATIVE metric values per
 variant after each day so a dashboard can animate the experiment filling in and
 watch the treatment effect stabilise (or a novelty effect decay). Reads the
-`metric_timeseries` mart; no live event stream needed in Phase 1/2.
+`metric_timeseries` mart; no live event stream is needed.
 
 Protocol: connect to /ws/experiments/{experiment_id}/live?delay_ms=300
 Each frame:

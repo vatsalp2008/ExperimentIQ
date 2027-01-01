@@ -19,6 +19,7 @@ from rich.table import Table
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
+import benchmark
 from simulator.ecommerce_simulator import (
     SimConfig,
     build_assignments,
@@ -216,46 +217,29 @@ def results(experiment_id: str = DEMO_EXPERIMENT_ID):
 
 @app.command("sql-benchmark")
 def sql_benchmark(experiment_id: str = DEMO_EXPERIMENT_ID, runs: int = 5):
-    """Compare a naive raw-table query against the pre-aggregated mart."""
+    """Time one question against raw events and against the dbt mart."""
     con = duckdb.connect(str(DUCKDB_PATH), read_only=True)
+    try:
+        res = benchmark.run(con, experiment_id, runs=runs)
+    finally:
+        con.close()
 
-    naive = f"""
-        select a.variant, avg(e.revenue) as mean_rev, count(*) as n
-        from raw.events e
-        join raw.assignments a on e.user_id = a.user_id
-        where a.experiment_id = '{experiment_id}' and e.event_type = 'purchase'
-        group by a.variant
-    """
-    optimized = f"""
-        select variant, avg(revenue) as mean_rev, count(*) as n
-        from experiment_metrics
-        where experiment_id = '{experiment_id}'
-        group by variant
-    """
-
-    def bench(sql: str) -> float:
-        best = float("inf")
-        for _ in range(runs):
-            t0 = time.perf_counter()
-            con.execute(sql).fetchall()
-            best = min(best, time.perf_counter() - t0)
-        return best
-
-    naive_s = bench(naive)
-    opt_s = bench(optimized)
-    con.close()
-
-    table = Table(title="SQL optimization: naive raw join vs. dbt mart")
+    table = Table(title=f"Revenue per user, per variant — {res.n_events:,} raw events")
     table.add_column("Query")
-    table.add_column("Best of N (ms)", justify="right")
-    table.add_row("naive (raw events ⨝ assignments)", f"{naive_s * 1000:.2f}")
-    table.add_row("optimized (experiment_metrics mart)", f"{opt_s * 1000:.2f}")
-    table.add_row("[bold]speedup[/]", f"[bold]{naive_s / opt_s:.1f}×[/]")
+    table.add_column(f"Best of {runs} (ms)", justify="right")
+    table.add_row("from raw events", f"{res.raw_ms:.2f}")
+    table.add_row("from the experiment_metrics mart", f"{res.mart_ms:.2f}")
+    table.add_row("[bold]speedup[/]", f"[bold]{res.speedup:.0f}×[/]")
     console.print(table)
+    if not res.rows_match:
+        console.print(
+            "[red]The two queries disagree[/], so the timing means nothing. "
+            "The marts are probably stale — run [bold]make dbt-build[/]."
+        )
+        raise typer.Exit(1)
     console.print(
-        "[dim]The mart pre-computes the per-user join+aggregate once (via dbt), so "
-        "every downstream read is a scan of a small table. The speedup grows with "
-        "raw event volume.[/]"
+        "[dim]Both queries return the same rows. dbt does the cleaning, joining and "
+        "per-user totals once, so every later read only scans a small table.[/]"
     )
 
 

@@ -45,8 +45,23 @@ def test_psm_reduces_covariate_imbalance_and_bias():
     # the true effect even though the naive estimate was far off.
     assert abs(res.att - true_effect) < 0.2
     assert abs(res.att - true_effect) < abs(naive - true_effect) / 3
-    # ...and it materially improves covariate balance (halves the SMD here).
-    assert abs(res.smd_after["x"]) < 0.6 * abs(res.smd_before["x"])
+    # ...and the matched groups are balanced (|SMD| < 0.1 is the usual bar).
+    # Regression: counting each reused control once reported ~0.5 here.
+    assert abs(res.smd_before["x"]) > 1
+    assert abs(res.smd_after["x"]) < 0.1
+
+
+def test_psm_balance_describes_the_matched_pairs():
+    # One control is the best match for all three treated units. The matched
+    # comparison group is that control three times over, not once.
+    df = pd.DataFrame({
+        "treated": [1, 1, 1, 0, 0, 0, 0],
+        "x": [5.0, 5.1, 4.9, 5.0, 0.0, 0.1, -0.1],
+        "y": [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+    })
+    res = psm.propensity_score_matching(df, "treated", ["x"], "y")
+    assert res.n_matched_controls == 1
+    assert abs(res.smd_after["x"]) < 1e-6
 
 
 def test_did_parallel_trends_test_runs():

@@ -83,11 +83,12 @@ def propensity_score_matching(
     att = float(pair_effects.mean())
     att_se = float(pair_effects.std(ddof=1) / np.sqrt(len(pair_effects)))
 
-    # Balance before vs. after matching.
-    matched_control_idx = np.unique(idx.ravel())
+    # Balance before vs. after matching. Matching is with replacement, so a control
+    # used for several treated units must count that many times here too: the ATT
+    # weights it that way, and balance has to describe the sample the ATT uses.
     Xc_all = X[control_mask]
     Xt_all = X[treated_mask]
-    Xc_matched = Xc_all[matched_control_idx]
+    Xc_matched = Xc_all[idx.ravel()]
     smd_before, smd_after = {}, {}
     for j, cov in enumerate(covariates):
         smd_before[cov] = _smd(Xt_all[:, j], Xc_all[:, j])
@@ -97,7 +98,7 @@ def propensity_score_matching(
         att=att,
         att_std_err=att_se,
         n_treated=int(treated_mask.sum()),
-        n_matched_controls=int(len(matched_control_idx)),
+        n_matched_controls=int(len(np.unique(idx))),
         smd_before=smd_before,
         smd_after=smd_after,
     )

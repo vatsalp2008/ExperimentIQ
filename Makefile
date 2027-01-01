@@ -1,6 +1,4 @@
-# ExperimentIQ — reproducible dev workflow.
-# Phase 1: warehouse + dbt + simulator + stats engine + CLI.
-# Kafka / FastAPI / React targets are stubbed until their phases land.
+# ExperimentIQ — reproducible dev workflow. Run `make help` for the list.
 
 VENV      := .venv
 PY        := $(VENV)/bin/python
@@ -46,7 +44,7 @@ run-experiment:  ## Full statistical readout for the demo experiment
 results:  ## Alias for run-experiment
 	$(PY) cli.py results
 
-sql-benchmark:  ## Naive raw-join vs. mart query timing
+sql-benchmark:  ## Same question from raw events vs. the mart, timed
 	$(PY) cli.py sql-benchmark
 
 causal-demo:  ## DiD + PSM on the warehouse
@@ -55,7 +53,7 @@ causal-demo:  ## DiD + PSM on the warehouse
 power:  ## Sample-size calculator
 	$(PY) cli.py power
 
-test:  ## Run the statistical unit tests
+test:  ## Run the full test suite
 	$(PY) -m pytest
 
 demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
@@ -63,7 +61,7 @@ demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
 api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
 
-# --- Kafka streaming (Phase 3) -----------------------------------------------
+# --- Kafka streaming ----------------------------------------------------------
 up:  ## Start the Kafka broker (KRaft, single node)
 	docker compose up -d
 	@echo "Kafka starting on localhost:9092 — give it ~15s, then: make kafka-roundtrip"
@@ -83,7 +81,7 @@ kafka-consume:  ## Drain the Kafka topic into DuckDB raw.events
 kafka-roundtrip:  ## One-shot streaming demo: seed -> produce -> consume -> verify
 	$(PY) cli.py kafka-roundtrip
 
-# --- React dashboard (Phase 4) -----------------------------------------------
+# --- React dashboard ----------------------------------------------------------
 dashboard-install:  ## Install dashboard npm dependencies
 	cd dashboard && npm install
 

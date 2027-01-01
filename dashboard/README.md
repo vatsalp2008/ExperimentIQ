@@ -1,32 +1,22 @@
-# React + TypeScript + Vite
+# ExperimentIQ dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + TypeScript (Vite, Tailwind, Zustand, Recharts). It talks to the FastAPI
+backend at `http://localhost:8000`; set `VITE_API_BASE` to point it elsewhere.
 
-Currently, two official plugins are available:
+From the repo root:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+make api                # terminal A: the backend
+make dashboard-install  # once
+make dashboard          # terminal B: http://localhost:5173
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Path | What it holds |
+|---|---|
+| `src/panels/` | One file per tab |
+| `src/components/` | Cards, stats, badges, shared chart styling |
+| `src/lib/api.ts` | Typed API client |
+| `src/lib/store.ts` | Selected experiment and its results |
+| `src/lib/theme.ts` | Chart colors and status styles |
+
+`npm run build` type-checks and builds; `npm run lint` runs oxlint.

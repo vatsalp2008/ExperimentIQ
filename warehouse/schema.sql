@@ -8,7 +8,7 @@
 
 CREATE SCHEMA IF NOT EXISTS raw;
 
--- User events (from simulator -> warehouse; Kafka is a later phase).
+-- User events (from the simulator, directly or through Kafka).
 CREATE TABLE IF NOT EXISTS raw.events (
     event_id     VARCHAR,
     user_id      VARCHAR,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS raw.experiments (
     min_effect        DOUBLE,   -- smallest relative change worth detecting (0.10 = 10%)
     start_date        TIMESTAMP,
     end_date          TIMESTAMP,
-    status            VARCHAR   -- 'draft','running','stopped','shipped','rolled_back'
+    status            VARCHAR   -- 'draft','running','stopped','shipped','rolled_back','archived'
 );
 
 -- Pre-experiment covariate data (for CUPED).

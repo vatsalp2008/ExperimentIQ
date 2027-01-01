@@ -2,8 +2,8 @@
 
 The simulator writes through an :class:`EventSink` interface. The default
 :class:`DuckDBSink` bulk-loads directly into the DuckDB raw layer (zero infra).
-A KafkaSink is a later phase and drops in behind the same interface without
-touching the simulator.
+:class:`KafkaSink` streams the same events through Kafka without any change to the
+simulator.
 """
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ class DuckDBSink(EventSink):
 
 
 class KafkaSink(EventSink):
-    """Publishes the event stream to Kafka (Phase 3).
+    """Publishes the event stream to Kafka.
 
     Only the high-volume ``events`` table streams through Kafka; the dimension
     tables (experiments/assignments/user_covariates) are configuration data and

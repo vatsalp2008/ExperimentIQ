@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 import analysis
+from assignment_service.models import ExperimentStatus
 from config import DEFAULT_MIN_EFFECT
 
 
@@ -141,7 +142,7 @@ class VersionPublish(BaseModel):
     guardrail_metrics: list[str] | None = None
     traffic_split: float | None = Field(default=None, gt=0, lt=1)
     min_effect: float | None = Field(default=None, gt=0)
-    status: str | None = None
+    status: ExperimentStatus | None = None
 
 
 class AssignmentLookup(BaseModel):

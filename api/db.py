@@ -25,9 +25,15 @@ def read_conn():
 
 @contextmanager
 def write_conn():
+    """One transaction: committed on success, rolled back if anything raises."""
     con = duckdb.connect(str(DUCKDB_PATH), read_only=False)
     try:
+        con.begin()
         yield con
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
     finally:
         con.close()
 
