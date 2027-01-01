@@ -63,6 +63,21 @@ def test_readers_do_not_wait_for_each_other(small_warehouse):
             reader.result(timeout=10)
 
 
+def test_readers_are_shut_in_when_they_connect_and_not_later(small_warehouse, monkeypatch):
+    """Regression: running SET on every connection killed the process now and then, when
+    several requests arrived together. That is too rare to provoke in a test."""
+    connect, configs = duckdb.connect, []
+
+    def spy(*args, **options):
+        configs.append(options["config"])
+        return connect(*args, **options)
+
+    monkeypatch.setattr(duckdb, "connect", spy)
+    with db.read_conn() as con:
+        assert con.execute("select current_setting('enable_external_access')").fetchone() == (False,)
+    assert configs == [{"enable_external_access": "false"}]
+
+
 def test_a_waiting_writer_goes_before_new_readers(small_warehouse):
     reading, finish = threading.Event(), threading.Event()
 

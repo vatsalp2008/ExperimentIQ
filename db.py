@@ -23,6 +23,12 @@ from config import DUCKDB_PATH
 # of the file. Inside this process the lock below does the waiting, without a limit.
 OTHER_PROCESS_TIMEOUT_S = 15.0
 
+# "Read-only" in DuckDB protects the database and nothing else: SQL could still read any
+# file on this computer, or write one with COPY. This closes that, and SQL cannot undo it.
+# It has to be passed when connecting. All connections of a process share the setting,
+# and DuckDB crashes when several threads change it with SET at the same moment.
+_READ_ONLY_CONFIG = {"enable_external_access": "false"}
+
 
 class WarehouseUnavailable(RuntimeError):
     """The warehouse does not exist yet, or another program is holding on to it."""
@@ -77,7 +83,10 @@ def _connect(read_only: bool) -> duckdb.DuckDBPyConnection:
     deadline = time.monotonic() + OTHER_PROCESS_TIMEOUT_S
     while True:
         try:
-            return duckdb.connect(str(DUCKDB_PATH), read_only=read_only)
+            return duckdb.connect(
+                str(DUCKDB_PATH), read_only=read_only,
+                config=_READ_ONLY_CONFIG if read_only else {},
+            )
         except duckdb.IOException as e:
             if "lock" not in str(e).lower():
                 raise
@@ -90,15 +99,10 @@ def _connect(read_only: bool) -> duckdb.DuckDBPyConnection:
 
 @contextmanager
 def read_conn():
-    """Reads the warehouse, and nothing else on this computer.
-
-    "Read-only" in DuckDB protects the database alone: SQL could still read any
-    local file, or write one with COPY. Once this is off, SQL cannot turn it on.
-    """
+    """Reads the warehouse, and nothing else on this computer."""
     with _lock.shared():
         con = _connect(read_only=True)
         try:
-            con.execute("set enable_external_access = false")
             yield con
         finally:
             con.close()
