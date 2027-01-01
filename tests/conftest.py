@@ -1,0 +1,120 @@
+"""Shared fixtures. Tests NEVER touch the developer's own warehouse.
+
+``config.DUCKDB_PATH`` is read once at import time, so the environment variable
+has to be set here, before pytest imports any test module.
+"""
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+_TMP = Path(tempfile.mkdtemp(prefix="experimentiq-tests-"))
+os.environ["EXPERIMENTIQ_DUCKDB"] = str(_TMP / "test.duckdb")
+
+import duckdb  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import pytest  # noqa: E402
+
+from config import DUCKDB_PATH, ROOT  # noqa: E402
+from dbt_build import run_dbt_build  # noqa: E402
+
+# Big enough for the demo effect to show, small enough to seed in a second.
+# (At 3,000 users the hash split happens to trip the 1% SRM threshold.)
+N_USERS, N_DAYS = 6_000, 21
+
+
+def pytest_sessionfinish():
+    shutil.rmtree(_TMP, ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def warehouse():
+    """The demo experiment, simulated and built by dbt into a temporary DuckDB."""
+    from simulator.ecommerce_simulator import (
+        SimConfig, build_assignments, build_experiment_row,
+        build_experiment_version_row, generate_events,
+    )
+    from simulator.sink import DuckDBSink
+    from simulator.user_profiles import generate_covariates, generate_users
+
+    cfg = SimConfig(n_users=N_USERS, n_days=N_DAYS)
+    users = generate_users(cfg.n_users)
+    assignments = build_assignments(users, cfg)
+    sink = DuckDBSink(reset=True)
+    sink.write("experiments", build_experiment_row(cfg))
+    sink.write("experiment_versions", build_experiment_version_row(cfg))
+    sink.write("user_covariates", generate_covariates(users))
+    sink.write("assignments", assignments)
+    sink.write("events", generate_events(users, assignments, cfg))
+    sink.close()
+
+    run_dbt_build(DUCKDB_PATH, work_dir=_TMP)
+
+
+@pytest.fixture
+def make_experiment(tmp_path, monkeypatch):
+    """Write a hand-made experiment straight into the marts the analysis reads.
+
+    Skipping the simulator and dbt makes the true effect exact, so a test can say
+    "treatment is worse by this much" and check what the platform decides.
+    """
+    import analysis
+    import api.db
+
+    def make(
+        *, n_users=20_000, split=0.5, observed_split=None, lift=0.0, days=21,
+        daily_lift=None, min_effect=0.10, seed=0,
+    ) -> str:
+        """``lift`` is the relative effect on purchases and revenue."""
+        rng = np.random.default_rng(seed)
+        share = split if observed_split is None else observed_split
+        n_t = round(n_users * share)
+        variant = np.array(["treatment"] * n_t + ["control"] * (n_users - n_t))
+        up = np.where(variant == "treatment", 1 + lift, 1.0)
+        sessions = 1 + rng.poisson(3, n_users)
+        purchases = rng.binomial(sessions, np.clip(0.10 * up, 0, 1))
+        pre = rng.gamma(2.0, 10.0, n_users)
+        pageviews = sessions + rng.poisson(1.5 * sessions)
+        metrics = pd.DataFrame({
+            "user_id": [f"u{i}" for i in range(n_users)],
+            "experiment_id": "exp_test",
+            "variant": variant,
+            "sessions": sessions,
+            "purchases": purchases,
+            "revenue": purchases * (20 + pre) * rng.lognormal(0, 0.2, n_users),
+            "converted": (purchases > 0).astype(int),
+            "clicks": rng.binomial(pageviews, 0.06),
+            "pageviews": pageviews,
+            "pre_exp_revenue": pre,
+        })
+
+        # Daily conversion: flat by default, or the caller's day-by-day lift.
+        per_day = np.full(days, lift) if daily_lift is None else np.asarray(daily_lift)
+        dates = pd.date_range("2026-06-01", periods=days)
+        series = pd.concat([
+            pd.DataFrame({"variant": "control", "event_date": dates,
+                          "conversion_rate": 0.10 + rng.normal(0, 5e-4, days)}),
+            pd.DataFrame({"variant": "treatment", "event_date": dates,
+                          "conversion_rate": 0.10 * (1 + per_day) + rng.normal(0, 5e-4, days)}),
+        ]).assign(experiment_id="exp_test")
+
+        path = tmp_path / f"{seed}-{rng.integers(1 << 30)}.duckdb"
+        con = duckdb.connect(str(path))
+        con.execute((ROOT / "warehouse" / "schema.sql").read_text())
+        con.execute(
+            "insert into raw.experiments by name select 'exp_test' as experiment_id, "
+            "'Test' as name, 'revenue' as primary_metric, ? as traffic_split, "
+            "? as min_effect, 'running' as status",
+            [split, min_effect],
+        )
+        con.register("m", metrics)
+        con.execute("create table experiment_metrics as select * from m")
+        con.register("s", series)
+        con.execute("create table metric_timeseries as select * from s")
+        con.close()
+        monkeypatch.setattr(analysis, "DUCKDB_PATH", path)
+        monkeypatch.setattr(api.db, "DUCKDB_PATH", path)
+        return "exp_test"
+
+    return make

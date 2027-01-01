@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS raw.experiments (
     primary_metric    VARCHAR,
     guardrail_metrics VARCHAR[],
     traffic_split     DOUBLE,   -- 0.0-1.0 (fraction in treatment)
+    min_effect        DOUBLE,   -- smallest relative change worth detecting (0.10 = 10%)
     start_date        TIMESTAMP,
     end_date          TIMESTAMP,
     status            VARCHAR   -- 'draft','running','stopped','shipped','rolled_back'
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS raw.experiment_versions (
     primary_metric    VARCHAR,
     guardrail_metrics VARCHAR[],
     traffic_split     DOUBLE,
+    min_effect        DOUBLE,
     status            VARCHAR,
     config_hash       VARCHAR,     -- md5 of the config; unchanged config = same hash
     created_at        TIMESTAMP

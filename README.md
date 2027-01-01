@@ -58,7 +58,8 @@ interface later without changing the simulator.
 | Multiple testing | `stats_engine/multiple_testing.py` | Bonferroni / Holm / Benjamini-Hochberg |
 | Bayesian A/B | `stats_engine/bayesian.py` | Beta-Binomial: P(treatment>control), credible interval, expected loss ([ADR-009](docs/ADR-009-bayesian.md)) |
 | SRM detection | `stats_engine/srm.py` | Chi-square hard block on split mismatch ([ADR-007](docs/ADR-007-srm-hard-block.md)) |
-| Novelty detection | `stats_engine/novelty.py` | Weekly effect decay analysis |
+| Novelty detection | `stats_engine/novelty.py` | Weekly effect decay, tested for significance |
+| Ship decision | `stats_engine/decision.py` | One verdict with a reason for every check ([ADR-013](docs/ADR-013-ship-decision.md)) |
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences via OLS |
 | Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
 | Causal: Synthetic Control | `stats_engine/causal/synthetic_control.py` | Donor-weighted control for one treated unit ([ADR-010](docs/ADR-010-synthetic-control.md)) |
@@ -88,11 +89,13 @@ reproduce with `make demo`). They are the *measured* values, not aspirations.
   revenue; the 95% CI tightens from width 2.99 → 2.68 (equivalent to running the
   experiment ~1.25× longer, for free).
 - **SRM:** observed split 0.501 (p=0.77) → passes; arms comparable.
-- **Novelty:** **detected** — week-0 effect is ~1.8× the stabilised effect, so
-  the platform recommends running longer before shipping (the intended "don't
-  ship on week-1 numbers" guardrail).
-- **Decision:** *not yet* — significant and CUPED-confirmed, but novelty is still
-  present.
+- **Novelty:** **possible** — the first-week effect is ~1.8× the later effect, but
+  at this size that could be noise (p=0.18), so it is shown and does not block.
+- **Decision:** **keep running** — the gain is significant, but 20,000 users give
+  only 55% power to detect a 10% change in revenue (the target is 80%).
+
+The verdict is one of *ship*, *keep running*, *do not ship* or *invalid*, and
+always lists the checks behind it ([ADR-013](docs/ADR-013-ship-decision.md)).
 
 **SQL optimization** (`make sql-benchmark`): the pre-aggregated `experiment_metrics`
 mart is **~7× faster** than the naive raw-events ⨝ assignments query at this data
@@ -223,6 +226,7 @@ experimentiq/
 10. [Synthetic Control alongside DiD](docs/ADR-010-synthetic-control.md)
 11. [Interference: cluster randomization + spillover](docs/ADR-011-interference.md)
 12. [Experiment registry: versioning + stateless assignment](docs/ADR-012-experiment-registry.md)
+13. [One ship decision, with reasons](docs/ADR-013-ship-decision.md)
 
 ---
 

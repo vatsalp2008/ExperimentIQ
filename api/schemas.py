@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 import analysis
+from config import DEFAULT_MIN_EFFECT
 
 
 # --- Experiments -------------------------------------------------------------
@@ -16,6 +17,7 @@ class ExperimentOut(BaseModel):
     primary_metric: str | None = None
     guardrail_metrics: list[str] = Field(default_factory=list)
     traffic_split: float
+    min_effect: float
     start_date: datetime | None = None
     end_date: datetime | None = None
     status: str
@@ -27,7 +29,8 @@ class ExperimentCreate(BaseModel):
     hypothesis: str = ""
     primary_metric: str = "purchase_rate"
     guardrail_metrics: list[str] = Field(default_factory=list)
-    traffic_split: float = 0.5
+    traffic_split: float = Field(default=0.5, gt=0, lt=1)
+    min_effect: float = Field(default=DEFAULT_MIN_EFFECT, gt=0)
     start_date: datetime | None = None
     end_date: datetime | None = None
 
@@ -65,8 +68,9 @@ class NoveltyOut(BaseModel):
     effect_by_week: list[float]
     early_effect: float
     stabilised_effect: float
-    is_novelty_present: bool
-    decay_ratio: float
+    status: str                 # "none" | "possible" | "present"
+    decay_ratio: float | None
+    p_value: float | None
     recommended_min_duration_days: int
 
 
@@ -80,6 +84,19 @@ class BayesianOut(BaseModel):
     ci_upper: float
     expected_loss_treatment: float
     expected_loss_control: float
+
+
+class CheckOut(BaseModel):
+    name: str
+    label: str
+    status: str                 # "pass" | "warn" | "fail"
+    detail: str
+
+
+class DecisionOut(BaseModel):
+    verdict: str                # "invalid" | "do_not_ship" | "keep_running" | "ship"
+    reason: str
+    checks: list[CheckOut]
 
 
 class ResultsOut(BaseModel):
@@ -97,7 +114,8 @@ class ResultsOut(BaseModel):
     novelty: NoveltyOut | None
     corrected: dict
     bayesian: BayesianOut
-    safe_to_ship: bool
+    decision: DecisionOut
+    safe_to_ship: bool          # shorthand for decision.verdict == "ship"
 
 
 class ExperimentVersion(BaseModel):
@@ -108,6 +126,7 @@ class ExperimentVersion(BaseModel):
     primary_metric: str | None = None
     guardrail_metrics: list[str] = Field(default_factory=list)
     traffic_split: float
+    min_effect: float
     status: str
     config_hash: str
     created_at: datetime | None = None
@@ -120,7 +139,8 @@ class VersionPublish(BaseModel):
     hypothesis: str | None = None
     primary_metric: str | None = None
     guardrail_metrics: list[str] | None = None
-    traffic_split: float | None = None
+    traffic_split: float | None = Field(default=None, gt=0, lt=1)
+    min_effect: float | None = Field(default=None, gt=0)
     status: str | None = None
 
 
@@ -190,14 +210,9 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
         novelty = NoveltyOut(
             metric=n.metric, effect_by_week=n.effect_by_week,
             early_effect=n.early_effect, stabilised_effect=n.stabilised_effect,
-            is_novelty_present=n.is_novelty_present, decay_ratio=n.decay_ratio,
+            status=n.status, decay_ratio=n.decay_ratio, p_value=n.p_value,
             recommended_min_duration_days=n.recommended_min_duration_days,
         )
-    safe = (
-        not r.srm.is_srm
-        and r.revenue_welch_cuped.significant
-        and not (r.novelty and r.novelty.is_novelty_present)
-    )
     return ResultsOut(
         experiment_id=r.experiment_id,
         n_control=r.n_control,
@@ -230,5 +245,13 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
             expected_loss_treatment=r.bayesian.expected_loss_treatment,
             expected_loss_control=r.bayesian.expected_loss_control,
         ),
-        safe_to_ship=safe,
+        decision=DecisionOut(
+            verdict=r.decision.verdict,
+            reason=r.decision.reason,
+            checks=[
+                CheckOut(name=c.name, label=c.label, status=c.status, detail=c.detail)
+                for c in r.decision.checks
+            ],
+        ),
+        safe_to_ship=r.decision.safe_to_ship,
     )

@@ -18,7 +18,10 @@ from registry import config_hash
 
 router = APIRouter(tags=["registry"])
 
-_EXP_COLS = "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, traffic_split, status"
+_EXP_COLS = (
+    "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
+    "traffic_split, min_effect, status"
+)
 
 
 # --- Registry: which experiments exist, and their version history ------------
@@ -42,9 +45,11 @@ def list_registry(status: str | None = None):
     return [
         ExperimentVersion(
             experiment_id=r[0], name=r[1], hypothesis=r[2], primary_metric=r[3],
-            guardrail_metrics=list(r[4] or []), traffic_split=r[5], status=r[6],
-            version=int(versions.get(r[0], 1)),
-            config_hash=config_hash(r[1] or "", r[2] or "", r[3] or "", list(r[4] or []), r[5], r[6]),
+            guardrail_metrics=list(r[4] or []), traffic_split=r[5], min_effect=r[6],
+            status=r[7], version=int(versions.get(r[0], 1)),
+            config_hash=config_hash(
+                r[1] or "", r[2] or "", r[3] or "", list(r[4] or []), r[5], r[6], r[7]
+            ),
         )
         for r in rows
     ]
@@ -55,7 +60,7 @@ def version_history(experiment_id: str):
     with read_conn() as con:
         rows = con.execute(
             "select experiment_id, version, name, hypothesis, primary_metric, "
-            "guardrail_metrics, traffic_split, status, config_hash, created_at "
+            "guardrail_metrics, traffic_split, min_effect, status, config_hash, created_at "
             "from raw.experiment_versions where experiment_id = ? order by version",
             [experiment_id],
         ).fetchall()
@@ -65,7 +70,8 @@ def version_history(experiment_id: str):
         ExperimentVersion(
             experiment_id=r[0], version=r[1], name=r[2], hypothesis=r[3],
             primary_metric=r[4], guardrail_metrics=list(r[5] or []),
-            traffic_split=r[6], status=r[7], config_hash=r[8], created_at=r[9],
+            traffic_split=r[6], min_effect=r[7], status=r[8], config_hash=r[9],
+            created_at=r[10],
         )
         for r in rows
     ]
@@ -89,11 +95,13 @@ def publish_version(experiment_id: str, payload: VersionPublish):
             "primary_metric": payload.primary_metric if payload.primary_metric is not None else cur[3],
             "guardrail_metrics": payload.guardrail_metrics if payload.guardrail_metrics is not None else list(cur[4] or []),
             "traffic_split": payload.traffic_split if payload.traffic_split is not None else cur[5],
-            "status": payload.status if payload.status is not None else cur[6],
+            "min_effect": payload.min_effect if payload.min_effect is not None else cur[6],
+            "status": payload.status if payload.status is not None else cur[7],
         }
         new_hash = config_hash(
             merged["name"], merged["hypothesis"] or "", merged["primary_metric"] or "",
-            merged["guardrail_metrics"], merged["traffic_split"], merged["status"],
+            merged["guardrail_metrics"], merged["traffic_split"], merged["min_effect"],
+            merged["status"],
         )
         latest_hash, latest_version = con.execute(
             "select config_hash, version from raw.experiment_versions "
@@ -106,21 +114,23 @@ def publish_version(experiment_id: str, payload: VersionPublish):
         new_version = int(latest_version) + 1
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         con.execute(
-            "insert into raw.experiment_versions values (?,?,?,?,?,?,?,?,?,?)",
+            "insert into raw.experiment_versions values (?,?,?,?,?,?,?,?,?,?,?)",
             [
                 experiment_id, new_version, merged["name"], merged["hypothesis"],
                 merged["primary_metric"], merged["guardrail_metrics"],
-                merged["traffic_split"], merged["status"], new_hash, now,
+                merged["traffic_split"], merged["min_effect"], merged["status"],
+                new_hash, now,
             ],
         )
         # Move the current pointer.
         con.execute(
             "update raw.experiments set name=?, hypothesis=?, primary_metric=?, "
-            "guardrail_metrics=?, traffic_split=?, status=? where experiment_id=?",
+            "guardrail_metrics=?, traffic_split=?, min_effect=?, status=? "
+            "where experiment_id=?",
             [
                 merged["name"], merged["hypothesis"], merged["primary_metric"],
-                merged["guardrail_metrics"], merged["traffic_split"], merged["status"],
-                experiment_id,
+                merged["guardrail_metrics"], merged["traffic_split"],
+                merged["min_effect"], merged["status"], experiment_id,
             ],
         )
     return ExperimentVersion(

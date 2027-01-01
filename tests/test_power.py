@@ -37,3 +37,23 @@ def test_runtime_power_check_flags_underpowered():
     assert not check.on_track
     assert check.fraction_complete < 0.3
     assert check.achieved_power < 0.80
+
+
+def test_power_to_detect_agrees_with_the_sample_size_formula():
+    # At the n the two-proportion formula asks for, the standard-error version
+    # should also report ~80% power.
+    base, mde = 0.05, 0.01
+    n = power.calculate_sample_size(base, mde).n_per_variant
+    se = math.sqrt(base * (1 - base) / n + (base + mde) * (1 - base - mde) / n)
+    res = power.power_to_detect(mde, se, current_n=2 * n)
+    assert abs(res.achieved_power - 0.80) < 0.02
+    assert 0.97 < res.required_n / (2 * n) < 1.03
+
+
+def test_power_to_detect_required_n_hits_the_target():
+    res = power.power_to_detect(min_effect=1.0, std_err=0.5, current_n=1_000)
+    assert not res.is_powered
+    # Growing to required_n shrinks the standard error by sqrt(n) -> 80% power.
+    se_at_required = 0.5 * math.sqrt(1_000 / res.required_n)
+    again = power.power_to_detect(1.0, se_at_required, current_n=res.required_n)
+    assert abs(again.achieved_power - 0.80) < 0.005

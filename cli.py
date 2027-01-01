@@ -70,6 +70,14 @@ def seed(
     console.print("Next: [bold]make dbt-build[/] then [bold]make run-experiment[/]")
 
 
+_VERDICTS = {
+    "ship": ("SHIP", "green"),
+    "keep_running": ("KEEP RUNNING", "yellow"),
+    "do_not_ship": ("DO NOT SHIP", "red"),
+    "invalid": ("INVALID", "red"),
+}
+
+
 def _sig(p: float, alpha: float = 0.05) -> str:
     return "[green]significant[/]" if p < alpha else "[yellow]not significant[/]"
 
@@ -157,11 +165,16 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
     # --- Novelty -------------------------------------------------------------
     if res.novelty:
         n = res.novelty
-        flag = "[red]present[/]" if n.is_novelty_present else "[green]none[/]"
+        flag = {
+            "present": "[red]present[/]",
+            "possible": "[yellow]possible[/]",
+            "none": "[green]none[/]",
+        }[n.status]
+        ratio = f"ratio {n.decay_ratio:.2f}" if n.decay_ratio is not None else "effect gone"
+        p = f", p={n.p_value:.2f}" if n.p_value is not None else ""
         console.print(
             f"[bold]Novelty[/]: {flag} — early effect {n.early_effect:+.4f} vs "
-            f"stabilised {n.stabilised_effect:+.4f} (ratio {n.decay_ratio:.2f}); "
-            f"recommend ≥{n.recommended_min_duration_days} days."
+            f"stabilised {n.stabilised_effect:+.4f} ({ratio}{p})."
         )
 
     # --- Multiple testing ----------------------------------------------------
@@ -181,14 +194,18 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
         f"expected loss if ship treatment = {b.expected_loss_treatment:.5f}"
     )
 
-    # --- Ship recommendation -------------------------------------------------
-    safe = (
-        not res.srm.is_srm
-        and wc.significant
-        and not (res.novelty and res.novelty.is_novelty_present)
+    # --- Ship decision -------------------------------------------------------
+    d = res.decision
+    title, color = _VERDICTS[d.verdict]
+    marks = {"pass": "[green]✓[/]", "warn": "[yellow]![/]", "fail": "[red]✗[/]"}
+    checks = "\n".join(f"{marks[c.status]} {c.label}: {c.detail}" for c in d.checks)
+    console.print(
+        Panel(
+            f"[bold {color}]{title}[/] — {d.reason}\n\n{checks}",
+            title="Decision",
+            border_style=color,
+        )
     )
-    verdict = "[green]SAFE TO SHIP[/]" if safe else "[yellow]NOT YET — see flags above[/]"
-    console.print(Panel(verdict, title="Decision", border_style="green" if safe else "yellow"))
 
 
 @app.command()

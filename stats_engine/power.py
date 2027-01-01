@@ -33,6 +33,17 @@ class SampleSizeResult:
 
 
 @dataclass
+class EffectPower:
+    """Can the data collected so far detect the smallest effect we care about?"""
+    min_effect: float        # absolute difference between the arms
+    achieved_power: float
+    target_power: float
+    is_powered: bool
+    current_n: int           # analysed users, both arms together
+    required_n: int          # users needed for target_power at the same split
+
+
+@dataclass
 class PowerCheckResult:
     current_n: int
     required_n_per_variant: int
@@ -132,4 +143,41 @@ def runtime_power_check(
         achieved_power=ach,
         on_track=current_n_per_variant >= required.n_per_variant,
         fraction_complete=current_n_per_variant / required.n_per_variant,
+    )
+
+
+def power_to_detect(
+    min_effect: float,
+    std_err: float,
+    current_n: int,
+    alpha: float = 0.05,
+    target_power: float = 0.80,
+) -> EffectPower:
+    """Power to detect ``min_effect`` given the standard error of the estimate.
+
+    Working from the standard error makes this metric-agnostic: it is the same
+    calculation for a mean (Welch), a CUPED-adjusted mean, or a ratio (delta
+    method), and it is correct for any traffic split.
+
+    ``min_effect`` must be chosen BEFORE looking at the result. Plugging in the
+    observed effect instead gives "observed power", which is just the p-value in
+    disguise and says nothing about whether the experiment was big enough.
+    """
+    if min_effect <= 0:
+        raise ValueError("min_effect must be positive")
+    if std_err <= 0:
+        raise ValueError("std_err must be positive")
+    z_alpha, z_beta = _z(alpha, target_power, two_sided=True)
+    z = min_effect / std_err
+    achieved = float(norm.cdf(z - z_alpha) + norm.cdf(-z - z_alpha))
+    # The standard error shrinks with sqrt(n), so the required n scales with the
+    # square of how much smaller it has to get.
+    required = math.ceil(current_n * ((z_alpha + z_beta) * std_err / min_effect) ** 2)
+    return EffectPower(
+        min_effect=float(min_effect),
+        achieved_power=achieved,
+        target_power=target_power,
+        is_powered=current_n >= required,
+        current_n=int(current_n),
+        required_n=required,
     )

@@ -34,6 +34,7 @@ class TestResult:
     effect_size: float       # Cohen's d (t-test) or rank-biserial (MWU)
     significant: bool
     alpha: float
+    std_err: float = float("nan")   # of the estimate; NaN where it has none (MWU)
 
 
 def t_test(
@@ -64,6 +65,7 @@ def t_test(
         effect_size=float(cohens_d),
         significant=bool(res.pvalue < alpha),
         alpha=alpha,
+        std_err=float(np.sqrt(vc / nc + vt / nt)),
     )
 
 
@@ -142,4 +144,5 @@ def delta_method_ratio(
         effect_size=float(diff / r_c) if r_c != 0 else float("nan"),  # relative lift
         significant=bool(p < alpha),
         alpha=alpha,
+        std_err=float(se),
     )

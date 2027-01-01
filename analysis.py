@@ -13,14 +13,36 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
-from stats_engine import bayesian, cuped, hypothesis, interference, novelty, sequential, srm
+from config import DEFAULT_MIN_EFFECT, DEMO_EXPERIMENT_ID, DUCKDB_PATH
+from stats_engine import (
+    bayesian, cuped, decision, hypothesis, interference, novelty, power, sequential, srm,
+)
 from stats_engine.causal import did, psm, synthetic_control
 from stats_engine.multiple_testing import benjamini_hochberg
 
 
 def get_connection(read_only: bool = True) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(str(DUCKDB_PATH), read_only=read_only)
+
+
+@dataclass(frozen=True)
+class ExperimentConfig:
+    """The parts of an experiment's definition that the analysis depends on."""
+    traffic_split: float
+    min_effect: float
+
+
+def load_config(con: duckdb.DuckDBPyConnection, experiment_id: str) -> ExperimentConfig:
+    row = con.execute(
+        "select traffic_split, min_effect from raw.experiments where experiment_id = ?",
+        [experiment_id],
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"unknown experiment '{experiment_id}'")
+    return ExperimentConfig(
+        traffic_split=row[0],
+        min_effect=row[1] if row[1] is not None else DEFAULT_MIN_EFFECT,
+    )
 
 
 @dataclass
@@ -39,11 +61,14 @@ class AnalysisResult:
     novelty: novelty.NoveltyResult | None
     corrected: dict[str, Any]
     bayesian: bayesian.BayesianResult
+    power: power.EffectPower | None
+    decision: decision.Decision
 
 
 def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResult:
     con = get_connection()
     try:
+        config = load_config(con, experiment_id)
         m = con.execute(
             "select * from experiment_metrics where experiment_id = ?",
             [experiment_id],
@@ -63,7 +88,9 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
     treatment = m[m.variant == "treatment"]
 
     # --- SRM hard block ------------------------------------------------------
-    srm_res = srm.check(len(control), len(treatment), expected_split=0.5)
+    srm_res = srm.check(
+        len(control), len(treatment), expected_split=config.traffic_split
+    )
 
     # --- Primary continuous metric: revenue (Welch + CUPED) ------------------
     welch = hypothesis.t_test(control.revenue.to_numpy(), treatment.revenue.to_numpy())
@@ -117,6 +144,23 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         treatment_successes=int(treatment.converted.sum()), treatment_n=len(treatment),
     )
 
+    # --- Ship decision ---------------------------------------------------------
+    baseline = float(control.revenue.mean())
+    power_res = None
+    if baseline > 0 and welch_cuped.std_err > 0:
+        power_res = power.power_to_detect(
+            config.min_effect * baseline, welch_cuped.std_err, current_n=len(m)
+        )
+    verdict = decision.decide(
+        srm=srm_res,
+        primary=welch_cuped,
+        primary_label="Revenue per user",
+        baseline=baseline,
+        min_effect=config.min_effect,
+        power=power_res,
+        novelty=novelty_res,
+    )
+
     return AnalysisResult(
         experiment_id=experiment_id,
         srm=srm_res,
@@ -132,6 +176,8 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         novelty=novelty_res,
         corrected=corrected,
         bayesian=bayes,
+        power=power_res,
+        decision=verdict,
     )
 
 

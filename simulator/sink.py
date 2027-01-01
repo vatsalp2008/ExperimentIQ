@@ -29,7 +29,8 @@ _TABLE_COLUMNS = {
     ],
     "experiments": [
         "experiment_id", "name", "hypothesis", "primary_metric",
-        "guardrail_metrics", "traffic_split", "start_date", "end_date", "status",
+        "guardrail_metrics", "traffic_split", "min_effect", "start_date", "end_date",
+        "status",
     ],
     "user_covariates": [
         "user_id", "pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases",
@@ -37,7 +38,8 @@ _TABLE_COLUMNS = {
     ],
     "experiment_versions": [
         "experiment_id", "version", "name", "hypothesis", "primary_metric",
-        "guardrail_metrics", "traffic_split", "status", "config_hash", "created_at",
+        "guardrail_metrics", "traffic_split", "min_effect", "status", "config_hash",
+        "created_at",
     ],
 }
 

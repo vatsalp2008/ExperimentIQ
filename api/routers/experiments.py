@@ -10,7 +10,7 @@ router = APIRouter(prefix="/experiments", tags=["experiments"])
 
 _COLUMNS = (
     "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
-    "traffic_split, start_date, end_date, status"
+    "traffic_split, min_effect, start_date, end_date, status"
 )
 
 
@@ -22,9 +22,10 @@ def _row_to_out(row) -> ExperimentOut:
         primary_metric=row[3],
         guardrail_metrics=list(row[4]) if row[4] is not None else [],
         traffic_split=row[5],
-        start_date=row[6],
-        end_date=row[7],
-        status=row[8],
+        min_effect=row[6],
+        start_date=row[7],
+        end_date=row[8],
+        status=row[9],
     )
 
 
@@ -57,12 +58,12 @@ def create_experiment(payload: ExperimentCreate):
         if exists:
             raise HTTPException(status_code=409, detail="experiment_id already exists")
         con.execute(
-            "insert into raw.experiments values (?,?,?,?,?,?,?,?,?)",
+            f"insert into raw.experiments ({_COLUMNS}) values (?,?,?,?,?,?,?,?,?,?)",
             [
                 payload.experiment_id, payload.name, payload.hypothesis,
                 payload.primary_metric, payload.guardrail_metrics,
-                payload.traffic_split, payload.start_date, payload.end_date,
-                "draft",
+                payload.traffic_split, payload.min_effect,
+                payload.start_date, payload.end_date, "draft",
             ],
         )
     return get_experiment(payload.experiment_id)

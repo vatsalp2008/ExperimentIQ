@@ -12,6 +12,7 @@ def config_hash(
     primary_metric: str,
     guardrail_metrics: list[str],
     traffic_split: float,
+    min_effect: float,
     status: str,
 ) -> str:
     """Stable md5 of the config fields. Identical config → identical hash, so a
@@ -23,6 +24,7 @@ def config_hash(
             "primary_metric": primary_metric,
             "guardrail_metrics": sorted(guardrail_metrics or []),
             "traffic_split": round(float(traffic_split), 6),
+            "min_effect": round(float(min_effect), 6),
             "status": status,
         },
         sort_keys=True,

@@ -16,6 +16,20 @@ export const COLORS = {
 export const variantColor = (variant: string) =>
   variant === "treatment" ? COLORS.treatment : COLORS.control;
 
+// Ship verdict: color + icon + label (never color alone).
+export const VERDICTS = {
+  ship: { color: COLORS.good, label: "Ship", icon: "✓" },
+  keep_running: { color: COLORS.warning, label: "Keep running", icon: "○" },
+  do_not_ship: { color: COLORS.critical, label: "Do not ship", icon: "×" },
+  invalid: { color: COLORS.critical, label: "Invalid", icon: "×" },
+} as const;
+
+export const CHECKS = {
+  pass: { color: COLORS.good, icon: "✓" },
+  warn: { color: COLORS.warning, icon: "!" },
+  fail: { color: COLORS.critical, icon: "×" },
+} as const;
+
 // Significance status: color + label (never color alone).
 export function significance(p: number, alpha = 0.05) {
   if (p < alpha) return { color: COLORS.good, label: "significant", icon: "✓" };

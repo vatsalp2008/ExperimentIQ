@@ -10,6 +10,7 @@ export interface Experiment {
   primary_metric?: string | null;
   guardrail_metrics: string[];
   traffic_split: number;
+  min_effect: number;
   start_date?: string | null;
   end_date?: string | null;
   status: string;
@@ -47,9 +48,18 @@ export interface Novelty {
   effect_by_week: number[];
   early_effect: number;
   stabilised_effect: number;
-  is_novelty_present: boolean;
-  decay_ratio: number;
+  status: "none" | "possible" | "present";
+  decay_ratio: number | null;
+  p_value: number | null;
   recommended_min_duration_days: number;
+}
+
+export type Verdict = "invalid" | "do_not_ship" | "keep_running" | "ship";
+
+export interface Decision {
+  verdict: Verdict;
+  reason: string;
+  checks: { name: string; label: string; status: "pass" | "warn" | "fail"; detail: string }[];
 }
 
 export interface Bayesian {
@@ -79,7 +89,7 @@ export interface Results {
   novelty: Novelty | null;
   corrected: Record<string, { p_value: number; reject: boolean }>;
   bayesian: Bayesian;
-  safe_to_ship: boolean;
+  decision: Decision;
 }
 
 export interface TimeseriesPoint {
@@ -150,6 +160,7 @@ export interface RegistryExperiment {
   name: string;
   status: string;
   traffic_split: number;
+  min_effect: number;
   config_hash: string;
 }
 

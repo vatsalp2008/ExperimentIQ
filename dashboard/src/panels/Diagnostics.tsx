@@ -32,18 +32,20 @@ function NoveltyCard() {
   if (!results?.novelty) return null;
   const n = results.novelty;
   const data = n.effect_by_week.map((e, i) => ({ week: `wk ${i}`, effect: e }));
-  const color = n.is_novelty_present ? COLORS.warning : COLORS.good;
+  const size = n.decay_ratio === null ? "effect gone" : `${n.decay_ratio.toFixed(2)}×`;
+  const badge = {
+    none: { color: COLORS.good, icon: "✓", label: "stable" },
+    possible: { color: COLORS.warning, icon: "!", label: `possible (${size})` },
+    present: { color: COLORS.critical, icon: "×", label: `novelty present (${size})` },
+  }[n.status];
   return (
     <Card title="Novelty effect" subtitle="Treatment effect by weekly cohort — does it decay?">
       <div className="mb-3 flex items-center gap-2">
-        <Badge color={color} icon={n.is_novelty_present ? "○" : "✓"}>
-          {n.is_novelty_present ? `novelty present (${n.decay_ratio.toFixed(2)}×)` : "stable"}
-        </Badge>
-        {n.is_novelty_present && (
-          <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-            recommend ≥{n.recommended_min_duration_days} days
-          </span>
-        )}
+        <Badge color={badge.color} icon={badge.icon}>{badge.label}</Badge>
+        <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {n.status === "present" && `still fading — run at least ${n.recommended_min_duration_days} days`}
+          {n.status === "possible" && `the drop could be noise${n.p_value === null ? "" : ` (p = ${n.p_value.toFixed(2)})`}`}
+        </span>
       </div>
       <ResponsiveContainer width="100%" height={200}>
         <LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>

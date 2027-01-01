@@ -3,10 +3,10 @@ import {
   CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useStore } from "../lib/store";
-import type { TestResult } from "../lib/api";
+import type { Decision, TestResult } from "../lib/api";
 import { Badge, Card, Empty, Stat } from "../components/ui";
 import { ChartTooltip, axisProps, gridProps } from "../components/charts";
-import { COLORS, significance } from "../lib/theme";
+import { CHECKS, COLORS, VERDICTS, significance } from "../lib/theme";
 import { useLiveMetrics } from "../hooks/useLiveMetrics";
 
 // Horizontal confidence-interval bar for one metric (its own local scale).
@@ -42,6 +42,37 @@ function MetricRow({ label, r, color }: { label: string; r: TestResult; color?: 
       <td className="py-2 pr-3 text-right text-sm tabular" style={{ color: "var(--text-primary)" }}>{r.p_value.toExponential(2)}</td>
       <td className="py-2 text-right"><Badge color={s.color} icon={s.icon}>{s.label}</Badge></td>
     </tr>
+  );
+}
+
+// The verdict, and every check behind it with its reason.
+function DecisionBanner({ decision, n }: { decision: Decision; n: string }) {
+  const v = VERDICTS[decision.verdict];
+  return (
+    <section
+      className="rounded-xl border px-5 py-4"
+      style={{ borderColor: "var(--border)", background: `color-mix(in srgb, ${v.color} 8%, var(--surface-1))` }}
+    >
+      <div className="flex items-start gap-3">
+        <span className="text-lg leading-6" style={{ color: v.color }} aria-hidden>{v.icon}</span>
+        <div>
+          <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>{v.label}</h2>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{decision.reason}</p>
+        </div>
+        <div className="ml-auto whitespace-nowrap text-xs tabular" style={{ color: "var(--text-muted)" }}>{n}</div>
+      </div>
+      <ul className="mt-3 grid gap-x-6 gap-y-2 border-t pt-3 sm:grid-cols-2" style={{ borderColor: "var(--border)" }}>
+        {decision.checks.map((c) => (
+          <li key={c.name} className="flex gap-2 text-xs">
+            <span className="w-3 shrink-0 text-center font-semibold" style={{ color: CHECKS[c.status].color }}
+              role="img" aria-label={c.status}>{CHECKS[c.status].icon}</span>
+            <span style={{ color: "var(--text-secondary)" }}>
+              <span className="font-medium" style={{ color: "var(--text-primary)" }}>{c.label}.</span> {c.detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -86,27 +117,13 @@ export default function LiveResults() {
   if (!results) return <Empty>No results yet — seed &amp; build the warehouse, then select an experiment.</Empty>;
 
   const revenue = cuped ? results.revenue_cuped_welch : results.revenue_welch;
-  const shipColor = results.safe_to_ship ? COLORS.good : COLORS.warning;
 
   return (
     <div className="flex flex-col gap-5">
-      <div
-        className="flex items-center gap-3 rounded-xl border px-5 py-3"
-        style={{ borderColor: "var(--border)", background: `color-mix(in srgb, ${shipColor} 8%, var(--surface-1))` }}
-      >
-        <span className="text-lg" style={{ color: shipColor }}>{results.safe_to_ship ? "✓" : "○"}</span>
-        <div>
-          <div className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            {results.safe_to_ship ? "Safe to ship" : "Not yet — see diagnostics"}
-          </div>
-          <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            Powered, past novelty, no SRM, and CUPED-significant are all required.
-          </div>
-        </div>
-        <div className="ml-auto text-xs tabular" style={{ color: "var(--text-muted)" }}>
-          N = {results.n_control.toLocaleString()} / {results.n_treatment.toLocaleString()}
-        </div>
-      </div>
+      <DecisionBanner
+        decision={results.decision}
+        n={`N = ${results.n_control.toLocaleString()} / ${results.n_treatment.toLocaleString()}`}
+      />
 
       <Card title="Primary & guardrail metrics" subtitle="Δ = treatment − control, 95% CI, significance">
         <table className="w-full border-collapse">

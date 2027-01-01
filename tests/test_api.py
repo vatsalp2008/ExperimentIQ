@@ -1,56 +1,12 @@
-"""API tests via FastAPI TestClient.
-
-A session fixture guarantees the DuckDB warehouse exists (seeds a small dataset
-and runs dbt in-process if the marts are missing), so these tests are
-self-contained and CI-safe.
-"""
-import os
+"""API tests via FastAPI TestClient, against the temporary warehouse from conftest."""
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
-from config import DUCKDB_PATH, ROOT
-
-
-@pytest.fixture(scope="session", autouse=True)
-def warehouse():
-    from api.db import marts_exist
-
-    if not marts_exist():
-        # Seed a small dataset...
-        from simulator.ecommerce_simulator import (
-            SimConfig, build_assignments, build_experiment_row,
-            build_experiment_version_row, generate_events,
-        )
-        from simulator.sink import DuckDBSink
-        from simulator.user_profiles import generate_covariates, generate_users
-
-        cfg = SimConfig(n_users=3000, n_days=14)
-        users = generate_users(cfg.n_users)
-        sink = DuckDBSink(reset=True)
-        sink.write("experiments", build_experiment_row(cfg))
-        sink.write("experiment_versions", build_experiment_version_row(cfg))
-        sink.write("user_covariates", generate_covariates(users))
-        assignments = build_assignments(users, cfg)
-        sink.write("assignments", assignments)
-        sink.write("events", generate_events(users, assignments, cfg))
-        sink.close()
-
-        # ...then build the dbt marts in-process.
-        from dbt.cli.main import dbtRunner
-
-        os.environ["EXPERIMENTIQ_DUCKDB"] = str(DUCKDB_PATH)
-        dbt_dir = str(ROOT / "warehouse" / "dbt_project")
-        res = dbtRunner().invoke(
-            ["build", "--project-dir", dbt_dir, "--profiles-dir", dbt_dir]
-        )
-        assert res.success, "dbt build failed in test fixture"
-    yield
-
 
 @pytest.fixture(scope="session")
-def client():
+def client(warehouse):
     from api.main import app
 
     return TestClient(app)

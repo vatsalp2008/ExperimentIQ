@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from assignment_service.hasher import assign_variant
+from config import DEFAULT_MIN_EFFECT
 
 # Absolute session-level stage-reach probabilities (from the project spec).
 FUNNEL_RATES = {
@@ -96,6 +97,7 @@ _DEMO_EXPERIMENT = {
     "hypothesis": "A higher-contrast checkout CTA lifts purchase rate.",
     "primary_metric": "purchase_rate",
     "guardrail_metrics": ["ctr", "revenue"],
+    "min_effect": DEFAULT_MIN_EFFECT,
     "status": "running",
 }
 
@@ -129,10 +131,12 @@ def build_experiment_version_row(cfg: SimConfig) -> pd.DataFrame:
                 "primary_metric": e["primary_metric"],
                 "guardrail_metrics": e["guardrail_metrics"],
                 "traffic_split": cfg.traffic_split,
+                "min_effect": e["min_effect"],
                 "status": e["status"],
                 "config_hash": config_hash(
                     e["name"], e["hypothesis"], e["primary_metric"],
-                    e["guardrail_metrics"], cfg.traffic_split, e["status"],
+                    e["guardrail_metrics"], cfg.traffic_split, e["min_effect"],
+                    e["status"],
                 ),
                 "created_at": cfg.start_date,
             }
