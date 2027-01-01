@@ -119,6 +119,22 @@ def test_another_program_is_waited_for_but_not_forever(small_warehouse, monkeypa
         other.wait()
 
 
+def test_a_warehouse_from_an_older_version_is_explained(small_warehouse):
+    """Regression: after an update, a missing column was a bare error 500."""
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    with duckdb.connect(str(small_warehouse)) as con:
+        con.execute("create table experiment_metrics (experiment_id varchar)")
+        con.execute("create table int_late_arrivals (experiment_id varchar, variant varchar)")
+    client = TestClient(app)
+    for missing in ("/health/late/exp_001", "/results/exp_001"):       # a column, a table
+        response = client.get(missing)
+        assert response.status_code == 503
+        assert "make dbt-build" in response.json()["detail"]
+
+
 def test_a_missing_warehouse_is_reported_and_not_created(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
