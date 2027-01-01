@@ -1,6 +1,8 @@
 """Metric catalog, power calculator, causal-inference demo, and read-only SQL."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import duckdb
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -17,7 +19,7 @@ from stats_engine import power as power_mod
 router = APIRouter(tags=["analytics"])
 
 _MAX_ROWS = 1000
-_ALLOWED_PREFIXES = ("select", "with", "explain", "show", "describe", "pragma", "summarize")
+_READ_ONLY = {"SELECT", "EXPLAIN", "PRAGMA"}    # SHOW, DESCRIBE, SUMMARIZE are SELECTs
 
 
 @router.get("/meta/metrics", response_model=list[MetricOut])
@@ -85,31 +87,35 @@ class QueryRequest(BaseModel):
     sql: str
 
 
-@router.post("/query", response_model=QueryResult)
-def run_query(req: QueryRequest):
-    """Run a READ-ONLY SQL query against the warehouse (SQL Explorer panel).
+@contextmanager
+def _conn_for(sql: str):
+    """A connection to run ``sql`` on, if it is one read-only statement.
 
-    Two layers of protection: the statement must start with a read-only keyword,
-    and the connection is opened read-only so any mutation errors at the engine.
+    The connection refuses to change anything by itself (see ``db.read_conn``).
+    Checking first gives a clearer answer. DuckDB's own errors, such as a typo in
+    the query, go to the user as they are.
     """
     if not marts_exist():
         raise HTTPException(status_code=503, detail="warehouse not built")
-    sql = req.sql.strip().rstrip(";")
-    if not sql:
-        raise HTTPException(status_code=422, detail="empty query")
-    if ";" in sql:
-        raise HTTPException(status_code=422, detail="only a single statement is allowed")
-    if not sql.lower().startswith(_ALLOWED_PREFIXES):
-        raise HTTPException(status_code=422, detail="only read-only queries are allowed")
-
     try:
         with read_conn() as con:
-            cur = con.execute(f"select * from ({sql}) limit {_MAX_ROWS + 1}") \
-                if sql.lower().startswith(("select", "with")) else con.execute(sql)
-            columns = [d[0] for d in cur.description] if cur.description else []
-            rows = cur.fetchall()
+            statements = con.extract_statements(sql)
+            if len(statements) != 1:
+                raise HTTPException(status_code=422, detail="write exactly one statement")
+            if statements[0].type.name not in _READ_ONLY:
+                raise HTTPException(status_code=422, detail="only read-only queries are allowed")
+            yield con
     except duckdb.Error as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/query", response_model=QueryResult)
+def run_query(req: QueryRequest):
+    """Run one read-only statement against the warehouse (SQL Explorer panel)."""
+    with _conn_for(req.sql) as con:
+        cur = con.execute(req.sql)
+        columns = [d[0] for d in cur.description or []]
+        rows = cur.fetchmany(_MAX_ROWS + 1)     # DuckDB computes no more than it has to
 
     truncated = len(rows) > _MAX_ROWS
     rows = rows[:_MAX_ROWS]

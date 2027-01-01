@@ -90,9 +90,15 @@ def _connect(read_only: bool) -> duckdb.DuckDBPyConnection:
 
 @contextmanager
 def read_conn():
+    """Reads the warehouse, and nothing else on this computer.
+
+    "Read-only" in DuckDB protects the database alone: SQL could still read any
+    local file, or write one with COPY. Once this is off, SQL cannot turn it on.
+    """
     with _lock.shared():
         con = _connect(read_only=True)
         try:
+            con.execute("set enable_external_access = false")
             yield con
         finally:
             con.close()

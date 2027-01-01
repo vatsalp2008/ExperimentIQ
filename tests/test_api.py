@@ -215,9 +215,51 @@ def test_query_endpoint(client):
     body = r.json()
     assert body["columns"] == ["variant", "n"]
     assert body["row_count"] == 2
-    # Non-read-only statements are rejected.
-    assert client.post("/query", json={"sql": "drop table experiment_metrics"}).status_code == 422
-    assert client.post("/query", json={"sql": "select 1; select 2"}).status_code == 422
+    assert not body["truncated"]
+    long = client.post("/query", json={"sql": "select * from raw.events"}).json()
+    assert long["row_count"] == len(long["rows"]) == 1000 and long["truncated"]
+
+
+@pytest.mark.parametrize("sql", [
+    "-- a comment first\nselect 1 as x",
+    "select 1 as x -- and last",
+    "select ';' as x;",
+    "from range(3)",
+    "show tables",
+    "summarize experiment_metrics",
+    "explain select 1",
+    "pragma table_info('experiment_metrics')",
+])
+def test_harmless_queries_are_not_refused(client, sql):
+    """Regression: only the first word counted, and any semicolon was one too many."""
+    r = client.post("/query", json={"sql": sql})
+    assert r.status_code == 200 and r.json()["rows"]
+
+
+@pytest.mark.parametrize("sql, status, reason", [
+    ("drop table experiment_metrics", 422, "read-only"),
+    ("with x as (select 1) insert into raw.events select * from x", 422, "read-only"),
+    ("select 1; select 2", 422, "exactly one"),
+    ("-- nothing here", 422, "exactly one"),
+    ("selec 1", 400, "selec"),              # DuckDB says where the typo is
+    ("select nope from raw.events", 400, "nope"),
+])
+def test_a_refused_query_says_why(client, sql, status, reason):
+    r = client.post("/query", json={"sql": sql})
+    assert r.status_code == status and reason in r.json()["detail"]
+
+
+def test_queries_cannot_leave_the_warehouse(client, tmp_path):
+    """Regression: a read-only database still lets SQL read and write other files."""
+    secret, target = tmp_path / "secret.txt", tmp_path / "written.csv"
+    secret.write_text("not for the dashboard")
+    for sql in (
+        f"select * from read_text('{secret}')",
+        f"explain analyze copy (select 1) to '{target}'",
+    ):
+        r = client.post("/query", json={"sql": sql})
+        assert r.status_code == 400 and "disabled by configuration" in r.json()["detail"]
+    assert not target.exists()
 
 
 def test_registry_list_and_versions(client):
