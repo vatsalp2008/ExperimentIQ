@@ -26,8 +26,8 @@ def test_harmful_change_never_ships(make_experiment):
     eid = make_experiment(lift=-0.15)
     res = analysis.analyze_experiment(eid)
     # The result is significant and every other check is clean...
-    assert res.revenue_welch_cuped.significant
-    assert res.revenue_welch_cuped.estimate < 0
+    assert res.primary.test.significant
+    assert res.primary.test.estimate < 0
     assert not res.srm.is_srm
     # ...and it is still a "no".
     assert res.decision.verdict == "do_not_ship"
@@ -70,7 +70,7 @@ def test_underpowered_win_keeps_running(make_experiment):
     # Significant, but far too small to have reliably found a 5% change.
     eid = make_experiment(n_users=4_000, lift=0.25, min_effect=0.05)
     res = analysis.analyze_experiment(eid)
-    assert res.revenue_welch_cuped.significant
+    assert res.primary.test.significant
     assert res.decision.verdict == "keep_running"
     assert res.power.required_n > res.power.current_n
 
@@ -89,6 +89,39 @@ def test_fading_effect_keeps_running(make_experiment):
     assert d.verdict == "keep_running"
 
 
+def test_the_configured_primary_metric_decides(make_experiment):
+    """Regression: the verdict always used revenue, whatever the experiment set."""
+    only_clicks_moved = dict(n_users=40_000, lift=0.0, ctr_lift=0.20, guardrails=())
+    d = _verdict(make_experiment(primary="ctr", **only_clicks_moved))
+    assert "Click-through rate" in _check(d, "primary").detail
+    assert d.verdict == "ship"
+
+    d = _verdict(make_experiment(primary="revenue", **only_clicks_moved))
+    assert "Revenue per user" in _check(d, "primary").detail
+    assert d.verdict == "do_not_ship"
+
+
+def test_a_broken_guardrail_blocks_a_winning_primary(make_experiment):
+    """Regression: guardrails were calculated but nothing ever looked at them."""
+    revenue_up_clicks_down = dict(lift=0.15, ctr_lift=-0.15)
+    d = _verdict(make_experiment(guardrails=("ctr", "pageviews_per_session"),
+                                 **revenue_up_clicks_down))
+    assert _check(d, "primary").status == "pass"
+    assert _check(d, "guardrails").status == "fail"
+    assert d.verdict == "do_not_ship"
+    assert d.reason.startswith("Click-through rate got significantly worse")
+
+    # The same data ships if nobody asked to protect clicks, but the gap is shown.
+    d = _verdict(make_experiment(guardrails=(), **revenue_up_clicks_down))
+    assert d.verdict == "ship"
+    assert _check(d, "guardrails").status == "warn"
+
+
+def test_novelty_follows_the_primary_metric(make_experiment):
+    res = analysis.analyze_experiment(make_experiment(primary="ctr", ctr_lift=0.2))
+    assert res.novelty.metric == "ctr"
+
+
 def test_decision_reaches_the_api(make_experiment):
     from api.main import app
 
@@ -97,5 +130,5 @@ def test_decision_reaches_the_api(make_experiment):
     assert body["decision"]["verdict"] == "do_not_ship"
     assert body["safe_to_ship"] is False
     assert {c["name"] for c in body["decision"]["checks"]} == {
-        "srm", "primary", "power", "novelty",
+        "srm", "primary", "guardrails", "power", "novelty",
     }

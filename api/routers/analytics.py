@@ -1,4 +1,4 @@
-"""Power calculator, causal-inference demo, and a read-only SQL query endpoint."""
+"""Metric catalog, power calculator, causal-inference demo, and read-only SQL."""
 from __future__ import annotations
 
 import duckdb
@@ -7,13 +7,23 @@ from pydantic import BaseModel
 
 import analysis
 from api.db import marts_exist, read_conn
-from api.schemas import CausalOut, InterferenceOut, PowerOut, QueryResult
+from api.schemas import CausalOut, InterferenceOut, MetricOut, PowerOut, QueryResult
+from stats_engine import metrics
 from stats_engine import power as power_mod
 
 router = APIRouter(tags=["analytics"])
 
 _MAX_ROWS = 1000
 _ALLOWED_PREFIXES = ("select", "with", "explain", "show", "describe", "pragma", "summarize")
+
+
+@router.get("/meta/metrics", response_model=list[MetricOut])
+def list_metrics():
+    """Every metric an experiment can use as its primary metric or a guardrail."""
+    return [
+        MetricOut(name=m.name, label=m.label, description=m.description)
+        for m in metrics.CATALOG.values()
+    ]
 
 
 @router.get("/meta/power", response_model=PowerOut)

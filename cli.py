@@ -78,8 +78,11 @@ _VERDICTS = {
 }
 
 
-def _sig(p: float, alpha: float = 0.05) -> str:
-    return "[green]significant[/]" if p < alpha else "[yellow]not significant[/]"
+_CHANGES = {
+    "better": "[green]better[/]",
+    "worse": "[red]worse[/]",
+    "none": "[dim]no significant change[/]",
+}
 
 
 @app.command("run-experiment")
@@ -107,53 +110,43 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
 
     table = Table(title=f"Experiment {experiment_id} — N={res.n_control:,} / {res.n_treatment:,}")
     table.add_column("Metric")
-    table.add_column("Estimate (Δ)", justify="right")
+    table.add_column("Role")
+    table.add_column("Control", justify="right")
+    table.add_column("Δ", justify="right")
     table.add_column("95% CI", justify="right")
     table.add_column("p-value", justify="right")
+    table.add_column("corrected", justify="right")
     table.add_column("Result")
-
-    w = res.revenue_welch
-    table.add_row(
-        "revenue (Welch)",
-        f"{w.estimate:+.3f}",
-        f"[{w.ci_lower:.3f}, {w.ci_upper:.3f}]",
-        f"{w.p_value:.4g}",
-        _sig(w.p_value),
-    )
-    wc = res.revenue_welch_cuped
-    table.add_row(
-        f"revenue (CUPED −{res.revenue_cuped.variance_reduction_pct:.0f}% var)",
-        f"{wc.estimate:+.3f}",
-        f"[{wc.ci_lower:.3f}, {wc.ci_upper:.3f}]",
-        f"{wc.p_value:.4g}",
-        _sig(wc.p_value),
-    )
-    pr = res.purchase_rate_delta
-    table.add_row(
-        "purchase_rate (delta)",
-        f"{pr.estimate:+.4f}",
-        f"[{pr.ci_lower:.4f}, {pr.ci_upper:.4f}]",
-        f"{pr.p_value:.4g}",
-        _sig(pr.p_value),
-    )
-    ct = res.ctr_delta
-    table.add_row(
-        "ctr (delta)",
-        f"{ct.estimate:+.4f}",
-        f"[{ct.ci_lower:.4f}, {ct.ci_upper:.4f}]",
-        f"{ct.p_value:.4g}",
-        _sig(ct.p_value),
-    )
+    for m in res.metrics:
+        t = m.test
+        change = f" ({m.relative_change:+.1%})" if m.relative_change is not None else ""
+        table.add_row(
+            m.metric.label,
+            m.role,
+            f"{m.baseline:.4f}",
+            f"{t.estimate:+.4f}{change}",
+            f"[{t.ci_lower:.4f}, {t.ci_upper:.4f}]",
+            f"{t.p_value:.4g}",
+            "" if m.role == "primary" else f"{m.adjusted_p_value:.4g}",
+            _CHANGES[m.change],
+        )
     console.print(table)
+    console.print(
+        "[dim]Corrected p-values: Bonferroni across the guardrails, Benjamini-Hochberg "
+        "across the secondary metrics. The primary metric is a single planned test.[/]\n"
+    )
 
     # --- CUPED note ----------------------------------------------------------
-    raw_w = res.revenue_welch.ci_upper - res.revenue_welch.ci_lower
-    cuped_w = wc.ci_upper - wc.ci_lower
-    console.print(
-        f"\n[bold]CUPED[/]: covariate corr={res.revenue_cuped.correlation:.3f}, "
-        f"variance reduced [bold]{res.revenue_cuped.variance_reduction_pct:.1f}%[/], "
-        f"CI width {raw_w:.3f} → {cuped_w:.3f}."
-    )
+    for m in (m for m in res.metrics if m.cuped):
+        raw_w = m.unadjusted.ci_upper - m.unadjusted.ci_lower
+        cuped_w = m.test.ci_upper - m.test.ci_lower
+        console.print(
+            f"[bold]CUPED[/] on {m.metric.label.lower()}: "
+            f"covariate corr={m.cuped.correlation:.3f}, "
+            f"variance reduced [bold]{m.cuped.variance_reduction_pct:.1f}%[/], "
+            f"CI width {raw_w:.4f} → {cuped_w:.4f} "
+            f"(without it: Δ {m.unadjusted.estimate:+.4f}, p={m.unadjusted.p_value:.4g})."
+        )
 
     # --- Sequential ----------------------------------------------------------
     console.print(
@@ -176,13 +169,6 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"[bold]Novelty[/]: {flag} — early effect {n.early_effect:+.4f} vs "
             f"stabilised {n.stabilised_effect:+.4f} ({ratio}{p})."
         )
-
-    # --- Multiple testing ----------------------------------------------------
-    corrected = ", ".join(
-        f"{name}: {'reject' if v['reject'] else 'keep'}"
-        for name, v in res.corrected.items()
-    )
-    console.print(f"[bold]Multiple testing[/] (Benjamini-Hochberg): {corrected}")
 
     # --- Bayesian ------------------------------------------------------------
     b = res.bayesian

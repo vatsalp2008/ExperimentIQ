@@ -80,6 +80,19 @@ def test_a_split_that_leaves_an_arm_empty_is_rejected(client, split):
     assert r.status_code == 422
 
 
+def test_only_metrics_the_platform_can_test_are_accepted(client):
+    known = {m["name"] for m in client.get("/meta/metrics").json()}
+    assert {"purchase_rate", "revenue", "ctr"} <= known
+
+    for bad in ({"primary_metric": "vibes"}, {"guardrail_metrics": ["ctr", "vibes"]}):
+        r = client.post("/experiments", json={"experiment_id": "x", "name": "T", **bad})
+        assert r.status_code == 422 and "unknown metric" in r.text
+        assert client.post(
+            "/registry/experiments/exp_001/versions", json=bad
+        ).status_code == 422
+    assert client.get("/experiments/x").status_code == 404
+
+
 def test_a_failed_publish_changes_nothing(client):
     before = client.get("/experiments/exp_001").json()
     assert client.post(
@@ -94,9 +107,16 @@ def test_results(client):
     body = r.json()
     assert body["n_control"] > 0 and body["n_treatment"] > 0
     assert not body["srm"]["is_srm"]
+    # The demo's own primary metric comes first, then its guardrails, then the rest.
+    assert [(m["name"], m["role"]) for m in body["metrics"]] == [
+        ("purchase_rate", "primary"),
+        ("ctr", "guardrail"), ("revenue", "guardrail"),
+        ("conversion_rate", "secondary"), ("pageviews_per_session", "secondary"),
+    ]
     # Revenue effect is real in the simulator.
-    assert body["revenue_welch"]["estimate"] > 0
-    assert body["cuped"]["variance_reduction_pct"] > 0
+    revenue = body["metrics"][2]
+    assert revenue["test"]["estimate"] > 0
+    assert revenue["cuped"]["variance_reduction_pct"] > 0
     assert len(body["obf_nominal_boundaries"]) == 5
     # Bayesian view agrees treatment is better on the conversion metric.
     assert body["bayesian"]["prob_treatment_better"] > 0.5
@@ -126,6 +146,7 @@ def test_timeseries_endpoint(client):
     pts = r.json()
     assert len(pts) > 0
     assert {p["variant"] for p in pts} <= {"control", "treatment"}
+    assert all(p[m["name"]] is not None for p in pts for m in client.get("/meta/metrics").json())
 
 
 def test_causal_endpoint(client):

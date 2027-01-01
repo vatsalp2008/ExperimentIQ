@@ -43,6 +43,19 @@ export const CHECKS = {
   fail: { color: COLORS.critical, icon: "×" },
 } as const;
 
+export const CHANGES = {
+  better: { color: COLORS.good, label: "better", icon: "✓" },
+  worse: { color: COLORS.critical, label: "worse", icon: "×" },
+  none: { color: COLORS.muted, label: "no clear change", icon: "○" },
+} as const;
+
+export const formatP = (p: number) => (p < 0.001 ? "< 0.001" : p.toFixed(3));
+
+// Fixed decimals with a real minus sign, which lines up with "+" in a column.
+export const fixed = (v: number, digits: number) => v.toFixed(digits).replace("-", "−");
+
+export const signed = (v: number, digits: number) => (v >= 0 ? "+" : "") + fixed(v, digits);
+
 // Significance status: color + label (never color alone).
 export function significance(p: number, alpha = 0.05) {
   if (p < alpha) return { color: COLORS.good, label: "significant", icon: "✓" };

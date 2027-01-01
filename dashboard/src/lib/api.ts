@@ -74,20 +74,40 @@ export interface Bayesian {
   expected_loss_control: number;
 }
 
+export type MetricRole = "primary" | "guardrail" | "secondary";
+
+export interface MetricResult {
+  name: string;
+  label: string;
+  role: MetricRole;
+  baseline: number;
+  treated: number;
+  relative_change: number | null;
+  change: "better" | "worse" | "none";
+  adjusted_p_value: number;
+  test: TestResult;
+  unadjusted: TestResult | null;
+  cuped: Cuped | null;
+}
+
+export interface EffectPower {
+  min_effect: number;
+  achieved_power: number;
+  target_power: number;
+  current_n: number;
+  required_n: number;
+}
+
 export interface Results {
   experiment_id: string;
   n_control: number;
   n_treatment: number;
   srm: SRM;
-  revenue_welch: TestResult;
-  revenue_cuped_welch: TestResult;
-  cuped: Cuped;
-  purchase_rate_delta: TestResult;
-  ctr_delta: TestResult;
+  metrics: MetricResult[]; // primary, then guardrails, then the rest
   always_valid_p: number;
   obf_nominal_boundaries: number[];
   novelty: Novelty | null;
-  corrected: Record<string, { p_value: number; reject: boolean }>;
+  power: EffectPower | null;
   bayesian: Bayesian;
   decision: Decision;
 }
@@ -96,9 +116,11 @@ export interface TimeseriesPoint {
   variant: string;
   event_date: string;
   active_users: number;
-  mean_revenue: number | null;
+  purchase_rate: number | null;
   conversion_rate: number | null;
+  revenue: number | null;
   ctr: number | null;
+  pageviews_per_session: number | null;
 }
 
 export interface Causal {
@@ -187,13 +209,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail: unknown = res.statusText;
     try {
       detail = (await res.json()).detail ?? detail;
     } catch {
-      /* ignore */
+      /* not JSON: keep the status text */
     }
-    throw new Error(detail);
+    // Validation errors arrive as a list, one entry per bad field.
+    throw new Error(
+      Array.isArray(detail) ? detail.map((d: { msg: string }) => d.msg).join("; ") : String(detail),
+    );
   }
   return res.json() as Promise<T>;
 }

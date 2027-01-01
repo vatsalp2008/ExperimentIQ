@@ -1,31 +1,19 @@
--- Daily metric values per variant, used to draw the novelty-effect curve
--- (treatment lift by day) and assignment-balance-over-time diagnostics.
+-- Daily value of every metric, per variant. Used for the novelty check (does the
+-- treatment effect fade?), the live replay and assignment balance over time.
 --
--- Metrics are computed per active user per day, then averaged within the
--- variant so the daily series is comparable to the pooled experiment metrics.
-
-with daily_user as (
-    select
-        experiment_id,
-        variant,
-        user_id,
-        cast(event_ts as date)                            as event_date,
-        count(*) filter (where event_type = 'purchase')   as purchases,
-        coalesce(sum(revenue) filter (where event_type = 'purchase'), 0) as revenue,
-        max(case when event_type = 'purchase' then 1 else 0 end) as converted,
-        count(*) filter (where event_type = 'click')      as clicks,
-        count(*) filter (where event_type = 'pageview')   as pageviews
-    from {{ ref('int_experiment_users') }}
-    group by experiment_id, variant, user_id, cast(event_ts as date)
-)
+-- Each column is named after its metric in stats_engine/metrics.py, and is
+-- computed the same way over one day's active users: a mean over users, or a
+-- total over a total.
 
 select
     experiment_id,
     variant,
     event_date,
-    count(*)                                          as active_users,
-    avg(revenue)                                      as mean_revenue,
-    avg(converted)                                    as conversion_rate,
-    {{ safe_divide('sum(clicks)', 'sum(pageviews)') }} as ctr
-from daily_user
+    count(*)                                                  as active_users,
+    {{ safe_divide('sum(purchases)', 'sum(sessions)') }}      as purchase_rate,
+    avg(case when purchases > 0 then 1 else 0 end)            as conversion_rate,
+    avg(revenue)                                              as revenue,
+    {{ safe_divide('sum(clicks)', 'sum(pageviews)') }}        as ctr,
+    {{ safe_divide('sum(pageviews)', 'sum(sessions)') }}      as pageviews_per_session
+from {{ ref('int_user_daily') }}
 group by experiment_id, variant, event_date

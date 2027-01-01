@@ -55,6 +55,7 @@ a Kafka topic instead.
 | Bayesian A/B | `stats_engine/bayesian.py` | Beta-Binomial: P(treatment>control), credible interval, expected loss ([ADR-009](docs/ADR-009-bayesian.md)) |
 | SRM detection | `stats_engine/srm.py` | Chi-square hard block on split mismatch ([ADR-007](docs/ADR-007-srm-hard-block.md)) |
 | Novelty detection | `stats_engine/novelty.py` | Weekly effect decay, tested for significance |
+| Metric catalog | `stats_engine/metrics.py` | The five metrics an experiment can use, and the test and correction each one gets |
 | Ship decision | `stats_engine/decision.py` | One verdict with a reason for every check ([ADR-013](docs/ADR-013-ship-decision.md)) |
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences via OLS |
 | Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
@@ -73,14 +74,21 @@ live Kafka broker.
 Numbers below are from the default run (20,000 users, 21 days, ~228k events;
 reproduce with `make demo`). They are the *measured* values, not aspirations.
 
-**Treatment effect (checkout CTA redesign):**
+**Treatment effect (checkout CTA redesign):** the primary metric is purchase
+rate; click-through rate and revenue are guardrails.
 
-| Metric | Δ (treatment − control) | 95% CI | p-value | Significant |
-|---|---|---|---|---|
-| revenue (Welch) | +2.04 | [0.55, 3.54] | 0.007 | ✅ |
-| revenue (CUPED) | +2.03 | [0.69, 3.37] | 0.003 | ✅ |
-| purchase_rate (delta) | +0.0041 | [0.0012, 0.0071] | 0.006 | ✅ |
-| ctr (delta) | +0.0080 | [0.0055, 0.0104] | 1.3e-10 | ✅ |
+| Metric | Role | Δ (treatment − control) | 95% CI | p-value | Significant |
+|---|---|---|---|---|---|
+| purchase_rate (delta) | primary | +0.0041 | [0.0012, 0.0071] | 0.006 | ✅ |
+| ctr (delta) | guardrail | +0.0080 | [0.0055, 0.0104] | 1.3e-10 | ✅ |
+| revenue (CUPED) | guardrail | +2.03 | [0.69, 3.37] | 0.003 | ✅ |
+| revenue (Welch, for comparison) | | +2.04 | [0.55, 3.54] | 0.007 | ✅ |
+| conversion_rate (CUPED) | secondary | +0.0124 | [0.0027, 0.0220] | 0.012 | ✅ |
+| pageviews_per_session (delta) | secondary | +0.0111 | [−0.0067, 0.0288] | 0.221 | |
+
+P-values are shown before correction. After correcting within each role
+(Bonferroni for guardrails, Benjamini-Hochberg for secondary metrics) every ✅
+still holds.
 
 - **CUPED:** covariate correlation ρ≈0.45 → **~20% variance reduction** on
   revenue; the 95% CI tightens from width 2.99 → 2.68 (equivalent to running the
@@ -88,11 +96,13 @@ reproduce with `make demo`). They are the *measured* values, not aspirations.
 - **SRM:** observed split 0.501 (p=0.77) → passes; arms comparable.
 - **Novelty:** **possible** — the first-week effect is ~1.8× the later effect, but
   at this size that could be noise (p=0.18), so it is shown and does not block.
-- **Decision:** **keep running** — the gain is significant, but 20,000 users give
-  only 55% power to detect a 10% change in revenue (the target is 80%).
+- **Decision:** **keep running** — the gain is significant and no guardrail
+  dropped, but 20,000 users give only 76% power to detect a 10% change in purchase
+  rate. The target is 80%, which takes about 1,000 more users per group.
 
-The verdict is one of *ship*, *keep running*, *do not ship* or *invalid*, and
-always lists the checks behind it ([ADR-013](docs/ADR-013-ship-decision.md)).
+The verdict is one of *ship*, *keep running*, *do not ship* or *invalid*. It is
+decided by the experiment's own primary metric and guardrails, and always lists the
+checks behind it ([ADR-013](docs/ADR-013-ship-decision.md)).
 
 **SQL optimization** (`make sql-benchmark`): "revenue per user, per variant",
 answered from raw events and from the `experiment_metrics` mart. The benchmark
@@ -117,7 +127,8 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/experiments` · `/experiments/{id}` | List / fetch experiment config |
 | POST | `/experiments` | Create an experiment (status `draft`) |
 | POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
-| GET | `/results/{id}` | Full statistical readout (SRM, Welch, CUPED, delta, sequential, novelty, corrected) |
+| GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, sequential, novelty, verdict |
+| GET | `/meta/metrics` · `/meta/power` | Metrics an experiment can use · sample-size calculator |
 | GET | `/health` · `/health/srm/{id}` | Service liveness · SRM pre-check |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
@@ -140,9 +151,9 @@ make dashboard         # terminal B: Vite dev server (opens on :5173+)
 ```
 
 Panels: **Builder** (list/create experiments, lifecycle actions, power calculator),
-**Live Results** (metric deltas + CI bars, CUPED toggle, sequential bounds, BH
-correction, a frequentist-vs-Bayesian comparison, safe-to-ship verdict, live
-WebSocket replay), **Diagnostics** (SRM,
+**Live Results** (the verdict with its checks, every metric by role on one shared
+scale, results with and without CUPED, sequential bounds, a power meter, a
+frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
 novelty-decay curve, assignment balance over time), **Causal** (DiD, PSM with a
 covariate-balance chart, and Synthetic Control with a treated-vs-synthetic
 trajectory), **Interference** (cluster-randomization design effect + spillover

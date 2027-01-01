@@ -33,7 +33,7 @@ async def live_metrics(websocket: WebSocket, experiment_id: str, delay_ms: int =
 
     with read_conn() as con:
         rows = con.execute(
-            "select event_date, variant, active_users, mean_revenue, conversion_rate, ctr "
+            "select event_date, variant, active_users, revenue, conversion_rate "
             "from metric_timeseries where experiment_id = ? order by event_date, variant",
             [experiment_id],
         ).fetchall()
@@ -45,16 +45,15 @@ async def live_metrics(websocket: WebSocket, experiment_id: str, delay_ms: int =
 
     # Group daily rows by date, preserving order.
     by_date: dict = {}
-    for event_date, variant, users, rev, conv, ctr in rows:
+    for event_date, variant, users, rev, conv in rows:
         by_date.setdefault(str(event_date), {})[variant] = {
-            "active_users": users, "mean_revenue": rev,
-            "conversion_rate": conv, "ctr": ctr,
+            "active_users": users, "revenue": rev, "conversion_rate": conv,
         }
 
     # Running (cumulative) weighted averages per variant.
     cum = {
-        "control": {"users": 0, "rev": 0.0, "conv": 0.0, "clicks_num": 0.0},
-        "treatment": {"users": 0, "rev": 0.0, "conv": 0.0, "clicks_num": 0.0},
+        "control": {"users": 0, "rev": 0.0, "conv": 0.0},
+        "treatment": {"users": 0, "rev": 0.0, "conv": 0.0},
     }
     delay = max(delay_ms, 0) / 1000.0
 
@@ -67,7 +66,7 @@ async def live_metrics(websocket: WebSocket, experiment_id: str, delay_ms: int =
                     prev_u = cum[arm]["users"]
                     u = d["active_users"]
                     # Weighted running mean of the per-user daily metrics.
-                    cum[arm]["rev"] = (cum[arm]["rev"] * prev_u + d["mean_revenue"] * u) / (prev_u + u)
+                    cum[arm]["rev"] = (cum[arm]["rev"] * prev_u + d["revenue"] * u) / (prev_u + u)
                     cum[arm]["conv"] = (cum[arm]["conv"] * prev_u + d["conversion_rate"] * u) / (prev_u + u)
                     cum[arm]["users"] = prev_u + u
                 snapshot[arm] = {

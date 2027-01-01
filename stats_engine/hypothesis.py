@@ -146,3 +146,21 @@ def delta_method_ratio(
         alpha=alpha,
         std_err=float(se),
     )
+
+
+def linearize_ratio(num: np.ndarray, denom: np.ndarray) -> np.ndarray:
+    """One arm's ratio metric as per-user values, for methods written for means.
+
+    The values average to ``sum(num) / sum(denom)`` and the standard error of that
+    average is the delta method's, so a t-test on them reproduces
+    :func:`delta_method_ratio`. It is the same first-order expansion, kept per user:
+
+        value_i = R + (num_i - R * denom_i) / mean(denom)
+    """
+    num = np.asarray(num, dtype=float)
+    denom = np.asarray(denom, dtype=float)
+    mu_d = denom.mean()
+    if mu_d == 0:
+        raise ValueError("mean of denominator is 0; ratio undefined")
+    r = num.mean() / mu_d
+    return r + (num - r * denom) / mu_d

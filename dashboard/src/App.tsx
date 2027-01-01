@@ -39,7 +39,7 @@ export default function App() {
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs"
-          style={{ color: warehouseReady ? COLORS.good : COLORS.warning, background: `color-mix(in srgb, ${warehouseReady ? COLORS.good : COLORS.warning} 12%, transparent)` }}>
+          style={{ color: "var(--text-secondary)", background: `color-mix(in srgb, ${warehouseReady ? COLORS.good : COLORS.warning} 12%, transparent)` }}>
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: warehouseReady ? COLORS.good : COLORS.warning }} />
           {warehouseReady ? "warehouse ready" : "warehouse not built"}
         </span>

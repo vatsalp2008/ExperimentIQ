@@ -21,13 +21,25 @@ check behind it. The first check that settles the question wins:
 | Order | Condition | Verdict |
 |---|---|---|
 | 1 | Traffic split is wrong (SRM, ADR-007) | `invalid` |
-| 2 | Primary metric is significantly worse | `do_not_ship` |
+| 2 | Primary metric or a guardrail is significantly worse | `do_not_ship` |
 | 3 | Too few users for the minimum effect | `keep_running` |
-| 4 | No significant gain | `do_not_ship` |
+| 4 | No significant gain in the primary metric | `do_not_ship` |
 | 5 | The gain is still fading (novelty) | `keep_running` |
 | 6 | None of the above | `ship` |
 
+Which metrics play which part is the experiment's own choice: one **primary**
+metric and any number of **guardrails**, picked from the catalog in
+`stats_engine/metrics.py`. Everything else in the catalog is reported as
+**secondary** and decides nothing.
+
 ## Rationale
+- **The metric that decides is the one that was planned.** The verdict used to
+  look at revenue no matter what the experiment had set. Choosing the metric
+  before the experiment starts is what makes its single p-value honest.
+- **Guardrails get a Bonferroni correction.** Each extra guardrail is another
+  chance for a false alarm, and one false alarm blocks a good change. Secondary
+  metrics use Benjamini-Hochberg, which is more sensitive and fits a list that is
+  only read, not acted on.
 - **Harm comes before sample size.** Waiting for more data is the wrong response
   to a change that is already hurting users.
 - **"Enough users" refers to a planned effect.** Each experiment has a
@@ -48,5 +60,11 @@ check behind it. The first check that settles the question wins:
 - The p-value in the verdict is a fixed-horizon one, which is only valid once the
   planned size is reached. Rule 3 enforces that. For earlier looks, use the
   sequential boundaries (ADR-004).
+- "No significant drop" in a guardrail is not proof that it held. A small
+  experiment can miss real damage, and the correction makes that a little more
+  likely.
+- Every metric in the catalog is better when higher. A metric where lower is
+  better (refund rate, latency) has to carry its direction before it can be added.
 - The demo experiment now reads `keep_running` because it is too small, not
-  because novelty was "detected".
+  because novelty was "detected". On its own primary metric, purchase rate, it has
+  76% power and is about 1,000 users per group short.

@@ -82,12 +82,15 @@ def make_experiment(tmp_path, monkeypatch):
     """
     import analysis
     import api.db
+    from stats_engine.metrics import CATALOG
 
     def make(
-        *, n_users=20_000, split=0.5, observed_split=None, lift=0.0, days=21,
-        daily_lift=None, min_effect=0.10, seed=0,
+        *, n_users=20_000, split=0.5, observed_split=None, lift=0.0, ctr_lift=0.0,
+        primary="revenue", guardrails=("ctr",), days=21, daily_lift=None,
+        min_effect=0.10, seed=0,
     ) -> str:
-        """``lift`` is the relative effect on purchases and revenue."""
+        """``lift`` is the relative effect on purchases and revenue, ``ctr_lift``
+        the one on clicks."""
         rng = np.random.default_rng(seed)
         share = split if observed_split is None else observed_split
         n_t = round(n_users * share)
@@ -105,29 +108,30 @@ def make_experiment(tmp_path, monkeypatch):
             "purchases": purchases,
             "revenue": purchases * (20 + pre) * rng.lognormal(0, 0.2, n_users),
             "converted": (purchases > 0).astype(int),
-            "clicks": rng.binomial(pageviews, 0.06),
+            "clicks": rng.binomial(pageviews, 0.06 * (1 + ctr_lift * (variant == "treatment"))),
             "pageviews": pageviews,
             "pre_exp_revenue": pre,
         })
 
-        # Daily conversion: flat by default, or the caller's day-by-day lift.
+        # Daily value of every metric: a flat lift, or the caller's day-by-day one.
         per_day = np.full(days, lift) if daily_lift is None else np.asarray(daily_lift)
         dates = pd.date_range("2026-06-01", periods=days)
         series = pd.concat([
-            pd.DataFrame({"variant": "control", "event_date": dates,
-                          "conversion_rate": 0.10 + rng.normal(0, 5e-4, days)}),
-            pd.DataFrame({"variant": "treatment", "event_date": dates,
-                          "conversion_rate": 0.10 * (1 + per_day) + rng.normal(0, 5e-4, days)}),
+            pd.DataFrame({
+                "variant": arm, "event_date": dates,
+                **{name: 0.10 * (1 + up) + rng.normal(0, 5e-4, days) for name in CATALOG},
+            })
+            for arm, up in (("control", 0.0), ("treatment", per_day))
         ]).assign(experiment_id="exp_test")
 
-        path = tmp_path / f"{seed}-{rng.integers(1 << 30)}.duckdb"
+        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.duckdb"   # one per call
         con = duckdb.connect(str(path))
         con.execute((ROOT / "warehouse" / "schema.sql").read_text())
         con.execute(
             "insert into raw.experiments by name select 'exp_test' as experiment_id, "
-            "'Test' as name, 'revenue' as primary_metric, ? as traffic_split, "
-            "? as min_effect, 'running' as status",
-            [split, min_effect],
+            "'Test' as name, ? as primary_metric, ? as guardrail_metrics, "
+            "? as traffic_split, ? as min_effect, 'running' as status",
+            [primary, list(guardrails), split, min_effect],
         )
         con.register("m", metrics)
         con.execute("create table experiment_metrics as select * from m")

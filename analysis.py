@@ -6,7 +6,7 @@ layer can reuse it unchanged.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import duckdb
@@ -15,10 +15,9 @@ import pandas as pd
 
 from config import DEFAULT_MIN_EFFECT, DEMO_EXPERIMENT_ID, DUCKDB_PATH
 from stats_engine import (
-    bayesian, cuped, decision, hypothesis, interference, novelty, power, sequential, srm,
+    bayesian, decision, interference, metrics, novelty, power, sequential, srm,
 )
 from stats_engine.causal import did, psm, synthetic_control
-from stats_engine.multiple_testing import benjamini_hochberg
 
 
 def get_connection(read_only: bool = True) -> duckdb.DuckDBPyConnection:
@@ -28,53 +27,63 @@ def get_connection(read_only: bool = True) -> duckdb.DuckDBPyConnection:
 @dataclass(frozen=True)
 class ExperimentConfig:
     """The parts of an experiment's definition that the analysis depends on."""
+    primary_metric: str
+    guardrail_metrics: list[str]
     traffic_split: float
     min_effect: float
 
 
 def load_config(con: duckdb.DuckDBPyConnection, experiment_id: str) -> ExperimentConfig:
     row = con.execute(
-        "select traffic_split, min_effect from raw.experiments where experiment_id = ?",
+        "select primary_metric, guardrail_metrics, traffic_split, min_effect "
+        "from raw.experiments where experiment_id = ?",
         [experiment_id],
     ).fetchone()
     if row is None:
         raise ValueError(f"unknown experiment '{experiment_id}'")
+    primary, guardrails, split, min_effect = row
     return ExperimentConfig(
-        traffic_split=row[0],
-        min_effect=row[1] if row[1] is not None else DEFAULT_MIN_EFFECT,
+        primary_metric=primary,
+        guardrail_metrics=list(guardrails or []),
+        traffic_split=split,
+        min_effect=min_effect if min_effect is not None else DEFAULT_MIN_EFFECT,
     )
 
 
 @dataclass
 class AnalysisResult:
     experiment_id: str
-    srm: srm.SRMResult
     n_control: int
     n_treatment: int
-    revenue_welch: hypothesis.TestResult
-    revenue_cuped: cuped.CUPEDResult
-    revenue_welch_cuped: hypothesis.TestResult
-    purchase_rate_delta: hypothesis.TestResult
-    ctr_delta: hypothesis.TestResult
-    always_valid_p: float
+    srm: srm.SRMResult
+    metrics: list[metrics.MetricResult]    # primary, then guardrails, then the rest
+    always_valid_p: float                  # primary metric
     obf_boundary: sequential.Boundary
-    novelty: novelty.NoveltyResult | None
-    corrected: dict[str, Any]
+    novelty: novelty.NoveltyResult | None  # primary metric
     bayesian: bayesian.BayesianResult
-    power: power.EffectPower | None
+    power: power.EffectPower | None        # primary metric
     decision: decision.Decision
+
+    @property
+    def primary(self) -> metrics.MetricResult:
+        return self.metrics[0]
+
+    def metric(self, name: str) -> metrics.MetricResult:
+        return next(m for m in self.metrics if m.metric.name == name)
 
 
 def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResult:
     con = get_connection()
     try:
         config = load_config(con, experiment_id)
+        primary_metric = metrics.get(config.primary_metric)
         m = con.execute(
             "select * from experiment_metrics where experiment_id = ?",
             [experiment_id],
         ).df()
+        # The column name comes from the metric catalog, never from user input.
         ts = con.execute(
-            "select variant, event_date, conversion_rate "
+            f"select variant, event_date, {primary_metric.name} "
             "from metric_timeseries where experiment_id = ? order by event_date",
             [experiment_id],
         ).df()
@@ -86,98 +95,52 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
 
     control = m[m.variant == "control"]
     treatment = m[m.variant == "treatment"]
+    if min(len(control), len(treatment)) < 2:
+        raise ValueError(
+            f"experiment '{experiment_id}' needs at least two users in each group"
+        )
 
-    # --- SRM hard block ------------------------------------------------------
     srm_res = srm.check(
         len(control), len(treatment), expected_split=config.traffic_split
     )
-
-    # --- Primary continuous metric: revenue (Welch + CUPED) ------------------
-    welch = hypothesis.t_test(control.revenue.to_numpy(), treatment.revenue.to_numpy())
-    cuped_res = cuped.apply(
-        control.revenue.to_numpy(), control.pre_exp_revenue.to_numpy(),
-        treatment.revenue.to_numpy(), treatment.pre_exp_revenue.to_numpy(),
+    results = metrics.evaluate(
+        control, treatment, config.primary_metric, config.guardrail_metrics
     )
-    welch_cuped = hypothesis.t_test(
-        cuped_res.adjusted_control, cuped_res.adjusted_treatment
-    )
+    primary = results[0]
 
-    # --- Ratio metrics via the delta method ----------------------------------
-    purchase_rate_delta = hypothesis.delta_method_ratio(
-        control.purchases.to_numpy(), control.sessions.to_numpy(),
-        treatment.purchases.to_numpy(), treatment.sessions.to_numpy(),
-    )
-    ctr_delta = hypothesis.delta_method_ratio(
-        control.clicks.to_numpy(), control.pageviews.to_numpy(),
-        treatment.clicks.to_numpy(), treatment.pageviews.to_numpy(),
-    )
+    try:
+        novelty_res = novelty.analyze(ts, metric=primary_metric.name)
+    except ValueError:                     # no day has users in both groups
+        novelty_res = None
 
-    # --- Sequential testing ---------------------------------------------------
-    avp = sequential.always_valid_pvalue(
-        control.revenue.to_numpy(), treatment.revenue.to_numpy()
-    )
-    obf = sequential.obrien_fleming_boundary(n_looks=5, alpha=0.05)
-
-    # --- Novelty --------------------------------------------------------------
-    novelty_res = None
-    if not ts.empty:
-        try:
-            novelty_res = novelty.analyze(ts, metric="conversion_rate")
-        except ValueError:
-            novelty_res = None
-
-    # --- Multiple-testing correction across the reported metrics --------------
-    metric_ps = {
-        "revenue (CUPED)": welch_cuped.p_value,
-        "purchase_rate": purchase_rate_delta.p_value,
-        "ctr": ctr_delta.p_value,
-    }
-    bh = benjamini_hochberg(list(metric_ps.values()))
-    corrected = {
-        name: {"p_value": p, "reject": rej}
-        for (name, p), rej in zip(metric_ps.items(), bh.reject)
-    }
-
-    # --- Bayesian view of the conversion metric (same data) -------------------
-    bayes = bayesian.beta_binomial(
-        control_successes=int(control.converted.sum()), control_n=len(control),
-        treatment_successes=int(treatment.converted.sum()), treatment_n=len(treatment),
-    )
-
-    # --- Ship decision ---------------------------------------------------------
-    baseline = float(control.revenue.mean())
     power_res = None
-    if baseline > 0 and welch_cuped.std_err > 0:
+    if primary.baseline > 0 and primary.test.std_err > 0:
         power_res = power.power_to_detect(
-            config.min_effect * baseline, welch_cuped.std_err, current_n=len(m)
+            config.min_effect * primary.baseline, primary.test.std_err, current_n=len(m)
         )
-    verdict = decision.decide(
-        srm=srm_res,
-        primary=welch_cuped,
-        primary_label="Revenue per user",
-        baseline=baseline,
-        min_effect=config.min_effect,
-        power=power_res,
-        novelty=novelty_res,
-    )
 
     return AnalysisResult(
         experiment_id=experiment_id,
-        srm=srm_res,
         n_control=len(control),
         n_treatment=len(treatment),
-        revenue_welch=welch,
-        revenue_cuped=cuped_res,
-        revenue_welch_cuped=welch_cuped,
-        purchase_rate_delta=purchase_rate_delta,
-        ctr_delta=ctr_delta,
-        always_valid_p=avp,
-        obf_boundary=obf,
+        srm=srm_res,
+        metrics=results,
+        always_valid_p=sequential.always_valid_pvalue(*primary.values),
+        obf_boundary=sequential.obrien_fleming_boundary(n_looks=5, alpha=0.05),
         novelty=novelty_res,
-        corrected=corrected,
-        bayesian=bayes,
+        bayesian=bayesian.beta_binomial(
+            control_successes=int(control.converted.sum()), control_n=len(control),
+            treatment_successes=int(treatment.converted.sum()), treatment_n=len(treatment),
+        ),
         power=power_res,
-        decision=verdict,
+        decision=decision.decide(
+            srm=srm_res,
+            primary=primary,
+            guardrails=[r for r in results if r.role == "guardrail"],
+            min_effect=config.min_effect,
+            power=power_res,
+            novelty=novelty_res,
+        ),
     )
 
 

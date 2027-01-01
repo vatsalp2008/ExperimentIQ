@@ -31,6 +31,7 @@ function NoveltyCard() {
   const results = useStore((s) => s.results);
   if (!results?.novelty) return null;
   const n = results.novelty;
+  const metric = results.metrics.find((m) => m.name === n.metric);
   const data = n.effect_by_week.map((e, i) => ({ week: `wk ${i}`, effect: e }));
   const size = n.decay_ratio === null ? "effect gone" : `${n.decay_ratio.toFixed(2)}×`;
   const badge = {
@@ -39,7 +40,7 @@ function NoveltyCard() {
     present: { color: COLORS.critical, icon: "×", label: `novelty present (${size})` },
   }[n.status];
   return (
-    <Card title="Novelty effect" subtitle="Treatment effect by weekly cohort — does it decay?">
+    <Card title="Novelty effect" subtitle={`Effect on ${metric?.label.toLowerCase() ?? n.metric}, week by week. Does it fade?`}>
       <div className="mb-3 flex items-center gap-2">
         <Badge color={badge.color} icon={badge.icon}>{badge.label}</Badge>
         <span className="text-xs" style={{ color: "var(--text-muted)" }}>

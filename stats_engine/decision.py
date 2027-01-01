@@ -7,12 +7,12 @@ verdicts and keeps the reason for each check, so a reader can see *why*.
 
 The checks run in order and the first one that settles the question wins:
 
-1. Traffic split is wrong (SRM)            -> invalid
-2. Primary metric is significantly worse   -> do_not_ship
-3. Too few users for the minimum effect    -> keep_running
-4. No significant gain                     -> do_not_ship
-5. The gain is still fading (novelty)      -> keep_running
-6. Otherwise                               -> ship
+1. Traffic split is wrong (SRM)                     -> invalid
+2. The primary or a guardrail metric got worse      -> do_not_ship
+3. Too few users for the minimum effect             -> keep_running
+4. No significant gain in the primary metric        -> do_not_ship
+5. The gain is still fading (novelty)               -> keep_running
+6. Otherwise                                        -> ship
 
 Harm is checked before sample size on purpose: waiting for more data is the wrong
 response to a change that is already hurting users.
@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from stats_engine.hypothesis import TestResult
+from stats_engine.metrics import MetricResult
 from stats_engine.novelty import NoveltyResult
 from stats_engine.power import EffectPower
 from stats_engine.srm import SRMResult
@@ -54,14 +54,25 @@ def _p(p: float) -> str:
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
 
 
-def _change(test: TestResult, baseline: float) -> str:
+def _change(result: MetricResult) -> str:
     """'up 12.3%' / 'down 4.0%', or the raw difference if there is no baseline."""
-    if test.estimate == 0:
+    estimate = result.test.estimate
+    if estimate == 0:
         return "unchanged"
-    direction = "up" if test.estimate > 0 else "down"
-    if baseline:
-        return f"{direction} {abs(test.estimate / baseline):.1%}"
-    return f"{direction} by {abs(test.estimate):.4g}"
+    direction = "up" if estimate > 0 else "down"
+    if result.relative_change is not None:
+        return f"{direction} {abs(result.relative_change):.1%}"
+    return f"{direction} by {abs(estimate):.4g}"
+
+
+def _describe(result: MetricResult) -> str:
+    return f"{result.metric.label} is {_change(result)} ({_p(result.adjusted_p_value)})"
+
+
+def _list(results: list[MetricResult], word: str) -> str:
+    """'a', 'a and b', 'a, b and c' -- metric labels inside a sentence."""
+    labels = [r.metric.label.lower() for r in results]
+    return f" {word} ".join(filter(None, [", ".join(labels[:-1]), labels[-1]]))
 
 
 def _srm_check(srm: SRMResult) -> Check:
@@ -76,12 +87,24 @@ def _srm_check(srm: SRMResult) -> Check:
     )
 
 
-def _primary_check(primary: TestResult, label: str, baseline: float, gain: bool) -> Check:
+def _primary_check(primary: MetricResult) -> Check:
     return Check(
         name="primary",
         label="Primary metric",
-        status="pass" if gain else "fail",
-        detail=f"{label} is {_change(primary, baseline)} ({_p(primary.p_value)})",
+        status="pass" if primary.change == "better" else "fail",
+        detail=_describe(primary),
+    )
+
+
+def _guardrail_check(guardrails: list[MetricResult]) -> Check:
+    if not guardrails:
+        return Check("guardrails", "Guardrails", "warn", "None set for this experiment")
+    worse = [g for g in guardrails if g.change == "worse"]
+    if worse:
+        return Check("guardrails", "Guardrails", "fail", "; ".join(map(_describe, worse)))
+    return Check(
+        "guardrails", "Guardrails", "pass",
+        f"No significant drop in {_list(guardrails, 'or')}",
     )
 
 
@@ -113,29 +136,25 @@ def _novelty_check(novelty: NoveltyResult | None) -> Check:
 def decide(
     *,
     srm: SRMResult,
-    primary: TestResult,
-    primary_label: str,
-    baseline: float,
+    primary: MetricResult,
+    guardrails: list[MetricResult],
     min_effect: float,
     power: EffectPower | None,
     novelty: NoveltyResult | None,
-    higher_is_better: bool = True,
 ) -> Decision:
     """Combine the individual checks into one verdict.
 
-    ``baseline`` is the control arm's value of the primary metric and
-    ``min_effect`` the smallest relative change worth detecting (0.10 = 10%).
+    ``min_effect`` is the smallest relative change worth detecting (0.10 = 10%).
+    ``power`` and ``novelty`` are about the primary metric.
     """
-    improved = primary.estimate > 0 if higher_is_better else primary.estimate < 0
-    gain = primary.significant and improved
-    harm = primary.significant and not improved
-
     checks = [
         _srm_check(srm),
-        _primary_check(primary, primary_label, baseline, gain),
+        _primary_check(primary),
+        _guardrail_check(guardrails),
         _power_check(power, min_effect),
         _novelty_check(novelty),
     ]
+    label = primary.metric.label
 
     def verdict(v: Verdict, reason: str) -> Decision:
         return Decision(verdict=v, reason=reason, checks=checks)
@@ -146,17 +165,24 @@ def decide(
             "The traffic split is off, so the two groups can't be compared. "
             "Fix the assignment or logging problem first.",
         )
-    if harm:
-        return verdict("do_not_ship", f"{primary_label} got significantly worse.")
+    if primary.change == "worse":
+        return verdict("do_not_ship", f"{label} got significantly worse.")
+    broken = [g for g in guardrails if g.change == "worse"]
+    if broken:
+        return verdict(
+            "do_not_ship",
+            f"{_list(broken, 'and').capitalize()} got significantly worse, "
+            "and a guardrail must not drop.",
+        )
     if power is None or not power.is_powered:
         return verdict(
             "keep_running",
             f"There aren't enough users yet to reliably detect a {min_effect:.0%} change.",
         )
-    if not gain:
+    if primary.change == "none":
         return verdict(
             "do_not_ship",
-            f"{primary_label} shows no significant gain, and the experiment was big "
+            f"{label} shows no significant gain, and the experiment was big "
             f"enough to detect a {min_effect:.0%} change.",
         )
     if novelty is not None and novelty.is_novelty_present:
@@ -164,4 +190,4 @@ def decide(
             "keep_running",
             "The effect is still fading. Run longer to see where it settles.",
         )
-    return verdict("ship", f"{primary_label} improved and every check passed.")
+    return verdict("ship", f"{label} improved and every check passed.")

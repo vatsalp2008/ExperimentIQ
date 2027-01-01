@@ -2,12 +2,24 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 import analysis
 from assignment_service.models import ExperimentStatus
 from config import DEFAULT_MIN_EFFECT
+from stats_engine import metrics
+
+
+def _known_metric(name: str) -> str:
+    metrics.get(name)          # raises ValueError, which becomes a 422
+    return name
+
+
+# A metric the platform can actually test. Anything else would be accepted here
+# and then fail when somebody asks for the results.
+MetricName = Annotated[str, AfterValidator(_known_metric)]
 
 
 # --- Experiments -------------------------------------------------------------
@@ -28,8 +40,8 @@ class ExperimentCreate(BaseModel):
     experiment_id: str
     name: str
     hypothesis: str = ""
-    primary_metric: str = "purchase_rate"
-    guardrail_metrics: list[str] = Field(default_factory=list)
+    primary_metric: MetricName = "purchase_rate"
+    guardrail_metrics: list[MetricName] = Field(default_factory=list)
     traffic_split: float = Field(default=0.5, gt=0, lt=1)
     min_effect: float = Field(default=DEFAULT_MIN_EFFECT, gt=0)
     start_date: datetime | None = None
@@ -64,6 +76,27 @@ class CUPEDOut(BaseModel):
     variance_reduction_pct: float
 
 
+class MetricOut(BaseModel):
+    """One metric an experiment can use."""
+    name: str
+    label: str
+    description: str
+
+
+class MetricResultOut(BaseModel):
+    name: str
+    label: str
+    role: str                       # "primary" | "guardrail" | "secondary"
+    baseline: float                 # the control group's value
+    treated: float                  # the treatment group's value, before CUPED
+    relative_change: float | None   # None if the baseline is 0
+    change: str                     # "better" | "worse" | "none", after correction
+    adjusted_p_value: float         # test.p_value, corrected within its role
+    test: TestResultOut             # what the decision uses
+    unadjusted: TestResultOut | None    # the same test without CUPED
+    cuped: CUPEDOut | None          # None for ratio metrics
+
+
 class NoveltyOut(BaseModel):
     metric: str
     effect_by_week: list[float]
@@ -87,6 +120,15 @@ class BayesianOut(BaseModel):
     expected_loss_control: float
 
 
+class EffectPowerOut(BaseModel):
+    """Can this many users reveal the smallest change worth detecting?"""
+    min_effect: float               # absolute, in the primary metric's own unit
+    achieved_power: float
+    target_power: float
+    current_n: int
+    required_n: int
+
+
 class CheckOut(BaseModel):
     name: str
     label: str
@@ -105,15 +147,11 @@ class ResultsOut(BaseModel):
     n_control: int
     n_treatment: int
     srm: SRMOut
-    revenue_welch: TestResultOut
-    revenue_cuped_welch: TestResultOut
-    cuped: CUPEDOut
-    purchase_rate_delta: TestResultOut
-    ctr_delta: TestResultOut
-    always_valid_p: float
+    metrics: list[MetricResultOut]  # primary, then guardrails, then the rest
+    always_valid_p: float           # of the primary metric
     obf_nominal_boundaries: list[float]
-    novelty: NoveltyOut | None
-    corrected: dict
+    novelty: NoveltyOut | None      # of the primary metric
+    power: EffectPowerOut | None    # of the primary metric
     bayesian: BayesianOut
     decision: DecisionOut
     safe_to_ship: bool          # shorthand for decision.verdict == "ship"
@@ -138,8 +176,8 @@ class VersionPublish(BaseModel):
     inherit the current config)."""
     name: str | None = None
     hypothesis: str | None = None
-    primary_metric: str | None = None
-    guardrail_metrics: list[str] | None = None
+    primary_metric: MetricName | None = None
+    guardrail_metrics: list[MetricName] | None = None
     traffic_split: float | None = Field(default=None, gt=0, lt=1)
     min_effect: float | None = Field(default=None, gt=0)
     status: ExperimentStatus | None = None
@@ -173,9 +211,11 @@ class TimeseriesPoint(BaseModel):
     variant: str
     event_date: str
     active_users: int
-    mean_revenue: float | None = None
+    purchase_rate: float | None = None
     conversion_rate: float | None = None
+    revenue: float | None = None
     ctr: float | None = None
+    pageviews_per_session: float | None = None
 
 
 class CausalOut(BaseModel):
@@ -204,6 +244,21 @@ def _test_out(t) -> TestResultOut:
     )
 
 
+def _metric_out(r: metrics.MetricResult) -> MetricResultOut:
+    return MetricResultOut(
+        name=r.metric.name, label=r.metric.label, role=r.role,
+        baseline=r.baseline, treated=r.treated,
+        relative_change=r.relative_change, change=r.change,
+        adjusted_p_value=r.adjusted_p_value,
+        test=_test_out(r.test),
+        unadjusted=_test_out(r.unadjusted) if r.unadjusted else None,
+        cuped=CUPEDOut(
+            theta=r.cuped.theta, correlation=r.cuped.correlation,
+            variance_reduction_pct=r.cuped.variance_reduction_pct,
+        ) if r.cuped else None,
+    )
+
+
 def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
     novelty = None
     if r.novelty is not None:
@@ -223,18 +278,15 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
             observed_split=r.srm.observed_split, expected_split=r.srm.expected_split,
             control_n=r.srm.control_n, treatment_n=r.srm.treatment_n,
         ),
-        revenue_welch=_test_out(r.revenue_welch),
-        revenue_cuped_welch=_test_out(r.revenue_welch_cuped),
-        cuped=CUPEDOut(
-            theta=r.revenue_cuped.theta, correlation=r.revenue_cuped.correlation,
-            variance_reduction_pct=r.revenue_cuped.variance_reduction_pct,
-        ),
-        purchase_rate_delta=_test_out(r.purchase_rate_delta),
-        ctr_delta=_test_out(r.ctr_delta),
+        metrics=[_metric_out(m) for m in r.metrics],
         always_valid_p=r.always_valid_p,
         obf_nominal_boundaries=r.obf_boundary.nominal_p_boundaries,
         novelty=novelty,
-        corrected=r.corrected,
+        power=EffectPowerOut(
+            min_effect=r.power.min_effect, achieved_power=r.power.achieved_power,
+            target_power=r.power.target_power, current_n=r.power.current_n,
+            required_n=r.power.required_n,
+        ) if r.power else None,
         bayesian=BayesianOut(
             model=r.bayesian.model,
             prob_treatment_better=r.bayesian.prob_treatment_better,
