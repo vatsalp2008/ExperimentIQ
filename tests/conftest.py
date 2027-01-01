@@ -15,6 +15,7 @@ _POSTGRES = "postgresql://experimentiq:experimentiq@127.0.0.1:5433/"
 _TEST_DATABASE = f"test_{uuid.uuid4().hex[:12]}"
 os.environ["EXPERIMENTIQ_POSTGRES_URL"] = _POSTGRES + _TEST_DATABASE
 os.environ["EXPERIMENTIQ_REDIS_URL"] = "redis://127.0.0.1:6380/15"
+os.environ["EXPERIMENTIQ_MLFLOW_URL"] = ""          # off, except for the tests about it
 
 import duckdb  # noqa: E402
 import numpy as np  # noqa: E402
@@ -74,6 +75,21 @@ def redis_server():
     from assignment_service import settings
 
     _require("Redis", settings.cache_is_up())
+
+
+@pytest.fixture
+def mlflow(monkeypatch):
+    """Recording switched on, in a folder that is deleted after the test."""
+    import tracking
+
+    monkeypatch.setattr(tracking, "MLFLOW_URL", "http://127.0.0.1:5001")
+    _require("MLflow", tracking._is_up())
+    folder = f"test_{uuid.uuid4().hex[:12]}"
+    monkeypatch.setattr(tracking, "_FOLDER", folder)
+    client = tracking._load_mlflow().MlflowClient(tracking.MLFLOW_URL)
+    yield client
+    for experiment in client.search_experiments(filter_string=f"name LIKE '{folder}/%'"):
+        client.delete_experiment(experiment.experiment_id)
 
 
 @pytest.fixture(scope="session")

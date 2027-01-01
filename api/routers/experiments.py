@@ -1,9 +1,10 @@
 """Experiment CRUD + lifecycle endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 import experiment_data
+import tracking
 from api.schemas import (
     DataLoadedOut, DataRequest, ExperimentCreate, ExperimentOut, TimeseriesPoint,
 )
@@ -101,7 +102,7 @@ def get_timeseries(experiment_id: str):
 
 # Has to come before the route below, which would match this path as well.
 @router.post("/{experiment_id}/data", response_model=DataLoadedOut, status_code=201)
-def generate_data(experiment_id: str, payload: DataRequest):
+def generate_data(experiment_id: str, payload: DataRequest, after_answering: BackgroundTasks):
     """Simulate users and events for an experiment, then rebuild the dbt models.
 
     Takes several seconds. Requests that read the warehouse meanwhile wait for it.
@@ -115,6 +116,9 @@ def generate_data(experiment_id: str, payload: DataRequest):
         raise HTTPException(status_code=422, detail=str(e))
     except DbtBuildError as e:
         raise HTTPException(status_code=500, detail=f"The dbt build failed: {e}")
+    after_answering.add_task(
+        tracking.record, experiment_id, f"generated data: {loaded.scenario.name}"
+    )
     return DataLoadedOut(
         experiment_id=loaded.experiment_id, scenario=loaded.scenario.name,
         n_users=loaded.n_users, n_events=loaded.n_events,
@@ -126,7 +130,7 @@ _TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "archived"}
 
 
 @router.post("/{experiment_id}/{action}", response_model=ExperimentOut)
-def transition(experiment_id: str, action: str):
+def transition(experiment_id: str, action: str, after_answering: BackgroundTasks):
     if action not in _TRANSITIONS:
         raise HTTPException(status_code=400, detail=f"unknown action '{action}'")
     with experiment_change(experiment_id) as con:
@@ -140,4 +144,6 @@ def transition(experiment_id: str, action: str):
             [_TRANSITIONS[action], experiment_id],
         )
         record_version(con, experiment_id)
+    if action == "stop":
+        after_answering.add_task(tracking.record, experiment_id, "stopped")
     return get_experiment(experiment_id)

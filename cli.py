@@ -23,6 +23,7 @@ from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
 import benchmark
 import experiment_data
+import tracking
 from db import WarehouseUnavailable, read_conn
 from simulator.ecommerce_simulator import (
     SimConfig,
@@ -219,6 +220,13 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
             border_style=color,
         )
     )
+    _record(experiment_id, "run-experiment", res)
+
+
+def _record(experiment_id: str, source: str, result=None):
+    """Keep the readout in MLflow, if that is running."""
+    if url := tracking.record(experiment_id, source, result):
+        console.print(f"[dim]Recorded in MLflow:[/] {url}", soft_wrap=True)
 
 
 ScenarioName = StrEnum("ScenarioName", list(SCENARIOS))
@@ -251,6 +259,7 @@ def generate_data(
         f"[bold {color}]{title}[/].\n"
         f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
     )
+    _record(experiment_id, f"generated data: {loaded.scenario.name}")
 
 
 @app.command()

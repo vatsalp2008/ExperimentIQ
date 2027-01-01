@@ -1,10 +1,10 @@
 # The optional services. Everything else runs on DuckDB alone.
 #
 #   make up      # start them and wait until they are ready
-#   make down    # stop + remove them (the assignment log is kept)
+#   make down    # stop + remove them (the assignment log and MLflow's runs are kept)
 #
-# Postgres and Redis use other ports than their defaults, so they don't clash with
-# an installation of your own. They listen on this computer only.
+# Postgres, Redis and MLflow use other ports than their defaults, so they don't clash
+# with an installation of your own. They listen on this computer only.
 
 services:
   # A single broker in KRaft mode (no ZooKeeper): the simulator publishes events to
@@ -64,5 +64,28 @@ services:
       timeout: 5s
       retries: 30
 
+  # The history of readouts. Port 5000 is taken by AirPlay on a Mac.
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.19.0
+    container_name: experimentiq-mlflow
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      # Nine background workers for evaluating language models, 200 MB each.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
 volumes:
   postgres-data:
+  mlflow-data:

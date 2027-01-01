@@ -36,6 +36,9 @@ psycopg[binary]>=3.2
 psycopg-pool>=3.2
 redis>=5.0
 
+# Readout history -- optional. The client only; the server runs in Docker.
+mlflow-skinny>=3.19
+
 # Testing
 pytest>=8.3
 httpx>=0.27

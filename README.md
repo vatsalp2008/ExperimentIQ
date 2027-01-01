@@ -9,10 +9,11 @@ CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method rati
 metrics, novelty detection, and causal inference (DiD + PSM).
 
 > **Status:** works end to end — simulator → DuckDB (directly, or streamed through
-> Kafka) → dbt → statistics → API and six-panel dashboard, plus an assignment service
-> on Postgres and Redis. Everything except Kafka and that service runs on DuckDB alone.
-> DuckDB is the only warehouse; there is no Snowflake deployment. Deliberate differences
-> from the original spec are listed in [ADR-008](docs/ADR-008-phase1-deviations.md).
+> Kafka) → dbt → statistics → API and six-panel dashboard. All of that needs nothing but
+> DuckDB. Optional services in Docker add streaming (Kafka), an assignment service
+> (Postgres, Redis) and a history of readouts (MLflow). DuckDB is the only
+> warehouse; there is no Snowflake deployment. Deliberate differences from the original
+> spec are listed in [ADR-008](docs/ADR-008-phase1-deviations.md).
 
 ---
 
@@ -70,7 +71,7 @@ into the same raw table.
 Every method with a trusted reference is validated against it (scipy /
 statsmodels) in `tests/`. Tests build their own temporary warehouse, so they never
 touch yours. CI runs the whole suite on every push, including the dbt build, with
-live Kafka, Postgres and Redis.
+live Kafka, Postgres, Redis and MLflow.
 
 ---
 
@@ -214,7 +215,7 @@ start from, the query plan, and raw events timed against the mart).
 Decides which group of an experiment a user is in, and remembers it.
 
 ```bash
-make up                # Postgres and Redis (and Kafka), in Docker
+make up                # start the services, among them Postgres and Redis
 make assignments       # http://localhost:8001/docs
 make sync-assignments  # copy the assignments into the warehouse
 ```
@@ -244,6 +245,26 @@ the reasons and the limits.
 Postgres and Redis use the ports 5433 and 6380, so they don't get in the way of your
 own. `make down` removes the containers and keeps the assignments.
 
+## Readout history (MLflow)
+
+Results are computed from the current data whenever somebody asks, so the verdict of
+last week is gone once new data has arrived. With MLflow running, a readout is kept when
+the command line prints one, when data was generated, and when an experiment is stopped.
+
+```bash
+make up                # start the services, among them MLflow
+make run-experiment    # ends with a link to the recorded run
+```
+
+To see them all, open **http://localhost:5001** and choose *Model training* at the top
+left. MLflow starts with its pages for language models and remembers the choice. Every
+experiment has a list of runs, each named after its verdict. A run holds the reason and
+the checks behind the verdict, the experiment's settings, the numbers worth comparing,
+and the full readout as JSON.
+
+Without MLflow nothing is recorded and everything else works the same
+([ADR-015](docs/ADR-015-mlflow.md)).
+
 ## Kafka streaming
 
 The event transport is pluggable: the default `DuckDBSink` writes straight to the
@@ -267,8 +288,8 @@ every column comes back unchanged.
 
 ## Quick start
 
-Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)), and Docker only
-for Kafka and the assignment service.
+Requires **Python 3.12** ([why](docs/ADR-008-phase1-deviations.md)). Docker is only
+needed for the optional services.
 
 ```bash
 make install          # venv + dependencies
@@ -295,7 +316,7 @@ make dbt-docs         # lineage graph
 ```
 experimentiq/
 ├── simulator/            # user profiles, funnel simulator, scenarios, pluggable sink, kafka_io
-├── docker-compose.yml    # the optional services: Kafka, Postgres, Redis
+├── docker-compose.yml    # the optional services: Kafka, Postgres, Redis, MLflow
 ├── assignment_service/   # who is in which group: hashing, log in Postgres, cache in Redis
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
@@ -310,6 +331,7 @@ experimentiq/
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
 ├── query_plan.py         # what DuckDB did to answer a query, for any DuckDB version
 ├── registry.py           # experiment version history
+├── tracking.py           # keeps readouts as runs in MLflow
 ├── experiment_data.py    # simulated data for experiments you create
 ├── db.py                 # every DuckDB connection: many readers or one writer
 ├── dbt_build.py          # runs dbt from Python
@@ -336,6 +358,7 @@ experimentiq/
 12. [Experiment registry: versioning + stateless assignment](docs/ADR-012-experiment-registry.md)
 13. [One ship decision, with reasons](docs/ADR-013-ship-decision.md)
 14. [The first assignment is written down and stays](docs/ADR-014-assignment-service.md)
+15. [MLflow keeps the readouts that matter](docs/ADR-015-mlflow.md)
 
 ---
 

@@ -21,6 +21,7 @@ POSTGRES_URL = os.environ.get(
     "postgresql://experimentiq:experimentiq@127.0.0.1:5433/experimentiq",
 )
 REDIS_URL = os.environ.get("EXPERIMENTIQ_REDIS_URL", "redis://127.0.0.1:6380/0")
+MLFLOW_URL = os.environ.get("EXPERIMENTIQ_MLFLOW_URL", "http://127.0.0.1:5001")
 
 # Schemas
 RAW_SCHEMA = "raw"

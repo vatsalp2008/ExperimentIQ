@@ -63,11 +63,11 @@ api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 	$(VENV)/bin/uvicorn api.main:app --reload --port 8000
 
 # --- Optional services (Docker) -----------------------------------------------
-up:  ## Start Kafka, Postgres and Redis, and wait until they are ready
+up:  ## Start Kafka, Postgres, Redis and MLflow, and wait until they are ready
 	docker compose up -d --wait
-	@echo "Ready. Next: make kafka-roundtrip, or make assignments"
+	@echo "Ready. Next: make kafka-roundtrip, make assignments, or open http://localhost:5001 (MLflow)"
 
-down:  ## Stop and remove them (the assignment log is kept)
+down:  ## Stop and remove them (the assignment log and MLflow's runs are kept)
 	docker compose down
 
 # --- Assignment service -------------------------------------------------------
