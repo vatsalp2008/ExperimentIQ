@@ -26,5 +26,4 @@ join {{ ref('stg_assignments') }} a
 join {{ ref('stg_experiments') }} x
     on a.experiment_id = x.experiment_id
 where e.event_ts >= a.assigned_at
-  -- Not "end_date is null or ...": DuckDB 1.5.5 fails on that with an internal error.
   and e.event_ts <= coalesce(x.end_date, 'infinity'::timestamp)
