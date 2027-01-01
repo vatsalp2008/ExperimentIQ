@@ -96,10 +96,3 @@ export function valueAxis(values: number[], { zero = true } = {}) {
 export const fixed = (v: number, digits: number) => v.toFixed(digits).replace("-", "−");
 
 export const signed = (v: number, digits: number) => (v >= 0 ? "+" : "") + fixed(v, digits);
-
-// Significance status: color + label (never color alone).
-export function significance(p: number, alpha = 0.05) {
-  if (p < alpha) return { color: COLORS.good, label: "significant", icon: "✓" };
-  if (p < alpha * 2) return { color: COLORS.warning, label: "borderline", icon: "○" };
-  return { color: COLORS.critical, label: "not significant", icon: "×" };
-}

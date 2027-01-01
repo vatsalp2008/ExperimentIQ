@@ -5,7 +5,13 @@ import {
 import { api, type Interference } from "../lib/api";
 import { Badge, Card, Empty, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
-import { COLORS, significance, axisProps, gridProps } from "../lib/theme";
+import { CHECKS, COLORS, axisProps, gridProps } from "../lib/theme";
+
+// The cluster data has no real effect in it, so a significant result is the wrong answer.
+const answer = (p: number) =>
+  p < 0.05
+    ? { ...CHECKS.fail, label: "false positive" }
+    : { ...CHECKS.pass, label: "not significant" };
 
 export default function InterferencePanel() {
   const [data, setData] = useState<Interference | null>(null);
@@ -19,8 +25,8 @@ export default function InterferencePanel() {
   if (!data) return <Empty>Running interference analysis…</Empty>;
 
   const { cluster, spillover } = data;
-  const naiveSig = significance(cluster.naive_p_value);
-  const clusterSig = significance(cluster.cluster_p_value);
+  const naive = answer(cluster.naive_p_value);
+  const clustered = answer(cluster.cluster_p_value);
 
   const fitLine = [
     { exposure: 0, outcome: spillover.intercept },
@@ -37,7 +43,7 @@ export default function InterferencePanel() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-2xl font-semibold tabular">{cluster.naive_p_value.toExponential(2)}</span>
-              <Badge color={naiveSig.color} icon={naiveSig.icon}>{naiveSig.label}</Badge>
+              <Badge color={naive.color} icon={naive.icon}>{naive.label}</Badge>
             </div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
               Treats correlated within-cluster users as independent → understates SE → false positive.
@@ -49,7 +55,7 @@ export default function InterferencePanel() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-2xl font-semibold tabular">{cluster.cluster_p_value.toFixed(3)}</span>
-              <Badge color={clusterSig.color} icon={clusterSig.icon}>{clusterSig.label}</Badge>
+              <Badge color={clustered.color} icon={clustered.icon}>{clustered.label}</Badge>
             </div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
               One observation per cluster → correctly finds no effect (there is none).
