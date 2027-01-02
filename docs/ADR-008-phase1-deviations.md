@@ -68,6 +68,11 @@ DuckDB does the whole job, also with ten million events ([ADR-019](ADR-019-incre
 and Snowflake costs money once its trial is over. [ADR-006](ADR-006-duckdb.md) says what moving
 there would take.
 
+### 8. No Faker, no D3.js
+The spec lists both. Faker makes up names and addresses, and no table here has any. What users do
+is drawn from probability distributions with NumPy. And Recharts draws every chart of the
+dashboard, so D3.js would only be a second way to do that.
+
 ## Consequences
 The analytical spine — the part that carries the interview/portfolio value — is
 complete and tested. The deferred layers sit on top of a verified core.

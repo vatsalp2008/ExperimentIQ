@@ -19,7 +19,6 @@ dbt-core>=1.11.17,<1.12
 dbt-duckdb>=1.11.0   # before, a full refresh left the old version of a table behind
 
 # Simulator + app plumbing
-faker>=30.0
 pydantic>=2.9
 typer>=0.15
 rich>=13.9
