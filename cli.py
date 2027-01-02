@@ -539,7 +539,7 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
         Panel(
             f"True effect (injected) = [bold]+{p['true_effect']:.1f}[/]\n"
             f"Naive (confounded) estimate = [bold]{p['naive_estimate']:+.2f}[/]  ← biased upward\n"
-            f"PSM ATT = [bold]{p['att']:+.2f}[/] (SE {p['att_std_err']:.2f}), "
+            f"PSM ATT = [bold]{p['att']:+.2f}[/] (95% CI [{p['ci_lower']:.2f}, {p['ci_upper']:.2f}]), "
             f"matched on {p['n_treated']:,} treated units\n"
             f"Covariate balance (SMD before→after): {balance}\n"
             "[dim]Labelled synthetic observational scenario: adoption and outcome "

@@ -9,7 +9,8 @@ DUCKDB    := $(CURDIR)/experimentiq.duckdb
 DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install update-packages seed simulate dbt-run dbt-test dbt-build dbt-docs \
-        run-experiment results sql-benchmark scale-benchmark causal-demo power test demo \
+        run-experiment results sql-benchmark scale-benchmark causal-demo causal-check power \
+        test demo \
         api up down assignments sync-assignments kafka-consume \
         dashboard dashboard-install dashboard-test
 
@@ -24,9 +25,12 @@ install:  ## Create venv (Python 3.12) and install the exact versions in require
 
 # Newer versions arrive only this way, so CI can't start to fail by itself. Needs uv
 # (https://docs.astral.sh/uv). Afterwards: make install, make test, commit both files.
-update-packages:  ## Rewrite requirements.txt with the newest versions requirements.in allows
-	uv pip compile requirements.in --output-file requirements.txt --upgrade \
-		--universal --python-version 3.12 --custom-compile-command "make update-packages"
+update-packages:  ## Rewrite both requirements.txt with the newest versions that are allowed
+	for dir in . causal_check; do \
+		uv pip compile $$dir/requirements.in --output-file $$dir/requirements.txt --upgrade \
+			--universal --python-version 3.12 --custom-compile-command "make update-packages" \
+			|| exit 1; \
+	done
 
 seed simulate:  ## Start over: a new warehouse with only the demo experiment
 	$(PY) cli.py seed
@@ -65,6 +69,11 @@ power:  ## Sample-size calculator
 
 test:  ## Run the full test suite
 	$(PY) -m pytest
+
+causal-check:  ## Compare the matching with DoWhy and EconML (installs them first, 800 MB)
+	test -d causal_check/.venv || python3.12 -m venv causal_check/.venv
+	causal_check/.venv/bin/pip install --quiet -r causal_check/requirements.txt
+	causal_check/.venv/bin/python -m pytest causal_check
 
 demo: seed dbt-build run-experiment  ## End-to-end: seed -> dbt -> results
 

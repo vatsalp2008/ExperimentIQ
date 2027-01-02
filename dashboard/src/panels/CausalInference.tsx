@@ -9,7 +9,7 @@ import { Card, Empty, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
 import { DidCard } from "../components/DidCard";
 import { NoResults } from "../components/NoResults";
-import { COLORS, axisProps, fixed, gridProps, referenceLine, signed, valueAxis } from "../lib/theme";
+import { COLORS, axisProps, fixed, gridProps, interval, referenceLine, signed, valueAxis } from "../lib/theme";
 
 const valueLabel = {
   position: "top", fill: COLORS.textSecondary, fontSize: 11,
@@ -63,7 +63,7 @@ function Estimates({ results }: { results: Results }) {
           <div className="grid grid-cols-3 gap-3 self-start">
             <Stat label="True effect" value={signed(psm.true_effect, 1)} />
             <Stat label="Naive" value={signed(psm.naive_estimate, 2)} sub="confounded" />
-            <Stat label="PSM ATT" value={signed(psm.att, 2)} sub={`SE ${psm.att_std_err.toFixed(2)}`} />
+            <Stat label="PSM ATT" value={signed(psm.att, 2)} sub={`95% CI ${interval(psm.ci_lower, psm.ci_upper, 1)}`} />
           </div>
           <div>
             <div className="mb-2 flex gap-4">

@@ -19,12 +19,22 @@ and version 1.12 comes with an experimental parser that has to be downloaded and
 during the installation. Every package is installed in one exact version, listed in
 `requirements.txt`.
 
-### 2. DiD/PSM implemented directly, no DoWhy/EconML
+### 2. DiD/PSM implemented directly; DoWhy and EconML check the matching
 DiD is an OLS regression (statsmodels) and PSM is nearest-neighbour matching on a
 logistic propensity score (scikit-learn). A thin, readable implementation is more
-transparent and interview-legible than a black-box call, avoids a heavy
-dependency, and — practically — DoWhy/EconML have no Python 3.14 wheels and are
-awkward on 3.12.
+transparent than a black-box call.
+
+The two libraries can't be installed next to the rest: DoWhy needs SciPy 1.15 or older, and
+this project a newer one. So they have an environment of their own (`causal_check/`), where
+CI compares them with the matching on simulated data with a known effect:
+
+- **DoWhy** gets exactly the same effect from the same scores, and nearly the same from its own.
+- **EconML** gets there in another way (doubly robust) and agrees within the margin of error.
+
+The comparison also found a mistake. The standard error took all pairs as independent, but a
+control can be in many of them. So a 95% interval held the true effect only 75% of the time,
+and with strong selection 50%. Now the error is calculated as Abadie and Imbens (2006) do it,
+and the intervals hold what they promise: 93% to 95%. DoWhy's bootstrap confirms it.
 
 ### 3. Pluggable event sink; Kafka deferred
 The simulator writes through an `EventSink` interface whose default

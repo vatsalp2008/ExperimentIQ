@@ -456,7 +456,7 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
         did_scenario=_did_scenario(),
         psm={
             "true_effect": true_effect, "naive_estimate": naive,
-            "att": psm_res.att, "att_std_err": psm_res.att_std_err,
+            "att": psm_res.att, "ci_lower": psm_res.ci_lower, "ci_upper": psm_res.ci_upper,
             "n_treated": psm_res.n_treated,
             "smd_before": psm_res.smd_before, "smd_after": psm_res.smd_after,
         },

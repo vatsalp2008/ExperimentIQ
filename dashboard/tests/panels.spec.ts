@@ -62,6 +62,14 @@ test("the replay streams every day of the experiment", async ({ page }) => {
   await expect(card.locator(".recharts-line-curve")).toHaveAttribute("d", DRAWN);
 });
 
+test("matching finds the known effect, and says how sure it is", async ({ page }) => {
+  await page.goto("/#causal");
+  const card = page.locator("section").filter({ hasText: "Propensity Score Matching" });
+  await expect(card).toContainText("True effect+8.0");
+  await expect(card).toContainText(/Naive\+9\.\d\dconfounded/);
+  await expect(card).toContainText("PSM ATT+8.0895% CI [7.8, 8.3]");
+});
+
 test("the cluster example shows which test gets it wrong", async ({ page }) => {
   await page.goto("/#interference");
   const verdictOf = (method: string) => page.locator("div.border").filter({ hasText: method });

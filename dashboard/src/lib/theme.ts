@@ -107,6 +107,9 @@ export const fixed = (v: number, digits: number) =>
 
 export const signed = (v: number, digits: number) => (v >= 0 ? "+" : "") + fixed(v, digits);
 
+export const interval = (lower: number, upper: number, digits: number) =>
+  `[${fixed(lower, digits)}, ${fixed(upper, digits)}]`;
+
 // As many digits as it takes to compare effects: 0.0033 and 180, not 1.8e+2.
 export const rounded = (v: number, digits = 2) =>
   v.toLocaleString("en-US", { maximumSignificantDigits: digits }).replace("-", "−");

@@ -122,6 +122,60 @@ def test_psm_reduces_covariate_imbalance_and_bias():
     assert abs(res.smd_after["x"]) < 0.1
 
 
+@pytest.mark.parametrize("n_neighbors", [1, 3])
+def test_psm_intervals_hold_the_true_effect_95_percent_of_the_time(n_neighbors):
+    """Regression: pairs with the same control counted as independent, and the intervals
+    held the true effect only 75 percent of the time."""
+    rng = np.random.default_rng(5)
+    held = []
+    for _ in range(400):
+        x = rng.normal(0, 1, 1_000)
+        t = (rng.random(1_000) < 1 / (1 + np.exp(-x))).astype(int)
+        df = pd.DataFrame({"treated": t, "x": x, "y": 3 * x + 2 * t + rng.normal(0, 2, 1_000)})
+        res = psm.propensity_score_matching(df, "treated", ["x"], "y", n_neighbors=n_neighbors)
+        held.append(res.ci_lower < 2 < res.ci_upper)
+    assert 0.92 < np.mean(held) < 0.98
+
+
+def test_psm_standard_error_follows_the_formula_of_abadie_and_imbens():
+    """Written out for every single user. With one covariate, the nearest score is the
+    nearest covariate."""
+    rng = np.random.default_rng(6)
+    x = rng.normal(0, 1, 80)
+    t = (rng.random(80) < 1 / (1 + np.exp(-x))).astype(int)
+    df = pd.DataFrame({"treated": t, "x": x, "y": x + 2 * t + rng.normal(0, 1, 80)})
+    controls = df[df.treated == 0]
+
+    def nearest(x, units, n):
+        return (units.x - x).abs().nsmallest(n).index
+
+    used, gaps = dict.fromkeys(controls.index, 0), []
+    for user in df[df.treated == 1].itertuples():
+        pair = nearest(user.x, controls, 2)
+        gaps.append(user.y - controls.y[pair].mean())
+        for i in pair:
+            used[i] += 1
+    att = np.mean(gaps)
+    total = sum((gap - att) ** 2 for gap in gaps)
+    for i, times in used.items():
+        others = controls.drop(i)
+        spread = (controls.y[i] - others.y[nearest(controls.x[i], others, 4)].mean()) ** 2 * 4 / 5
+        total += times * (times - 1) / 2**2 * spread
+
+    res = psm.propensity_score_matching(df, "treated", ["x"], "y", n_neighbors=2)
+    assert max(used.values()) > 3
+    assert res.att == pytest.approx(att)
+    assert res.att_std_err == pytest.approx(np.sqrt(total) / len(gaps))
+    assert res.ci_upper - res.ci_lower == pytest.approx(2 * 1.959964 * res.att_std_err)
+
+
+@pytest.mark.filterwarnings("ignore")       # the balance can't be measured with one
+def test_psm_with_a_single_control():
+    df = pd.DataFrame({"treated": [1, 1, 0], "x": [1.0, 2.0, 0.0], "y": [3.0, 5.0, 1.0]})
+    res = psm.propensity_score_matching(df, "treated", ["x"], "y", n_neighbors=3)
+    assert res.att == pytest.approx(3.0) and np.isfinite(res.att_std_err)
+
+
 def test_psm_balance_describes_the_matched_pairs():
     # One control is the best match for all three treated units. The matched
     # comparison group is that control three times over, not once.

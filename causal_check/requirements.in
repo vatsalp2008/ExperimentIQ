@@ -1,0 +1,5 @@
+# Only for causal_check/, in an environment of its own: DoWhy needs SciPy 1.15 or older, and
+# the project needs a newer one. `make causal-check` installs and uses it.
+dowhy>=0.14
+econml>=0.17
+pytest>=8.3

@@ -46,5 +46,5 @@ mlflow-skinny>=3.19
 pytest>=8.3
 httpx>=0.27
 
-# NOTE: DoWhy / EconML intentionally excluded (see ADR-008).
-# DiD is implemented via statsmodels OLS and PSM via scikit-learn.
+# DoWhy and EconML can't be installed next to these. They check the matching in an
+# environment of their own, see causal_check/.

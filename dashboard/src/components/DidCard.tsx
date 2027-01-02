@@ -4,12 +4,11 @@ import {
 } from "recharts";
 import type { Causal, DidScenario } from "../lib/api";
 import {
-  COLORS, axisProps, fixed, formatP, gridProps, referenceLine, signed, valueAxis,
+  COLORS, axisProps, fixed, formatP, gridProps, interval, referenceLine, signed, valueAxis,
 } from "../lib/theme";
 import { ChartTooltip, LegendChip } from "./charts";
 import { Card, Stat } from "./ui";
 
-const interval = (lo: number, hi: number, digits: number) => `[${fixed(lo, digits)}, ${fixed(hi, digits)}]`;
 const oneDecimal = (v: number) => fixed(v, 1);
 
 function WeekAxis({ weeks }: { weeks: number[] }) {

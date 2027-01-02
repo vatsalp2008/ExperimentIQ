@@ -70,13 +70,13 @@ raw tables.
 | Metric catalog | `stats_engine/metrics.py` | The nine metrics an experiment can use: which way is better, and the test and correction each one gets |
 | Ship decision | `stats_engine/decision.py` | One verdict with a reason for every check ([ADR-013](docs/ADR-013-ship-decision.md)) |
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences with errors clustered by unit, overall and per period; parallel-trends check |
-| Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
+| Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance; compared with DoWhy and EconML ([ADR-008](docs/ADR-008-phase1-deviations.md)) |
 | Causal: Synthetic Control | `stats_engine/causal/synthetic_control.py` | Donor-weighted control for one treated unit ([ADR-010](docs/ADR-010-synthetic-control.md)) |
 | Interference | `stats_engine/interference.py` | Cluster randomization + design effect + spillover detection ([ADR-011](docs/ADR-011-interference.md)) |
 
-Every method with a trusted reference is validated against it (scipy /
-statsmodels) in `tests/`. Tests build their own temporary warehouse, so they never
-touch yours. CI runs the whole suite on every push, including the dbt build, with
+Every method with a trusted reference is validated against it: scipy and statsmodels in
+`tests/`, DoWhy and EconML in `causal_check/`. Tests build their own temporary warehouse, so
+they never touch yours. CI runs the whole suite on every push, including the dbt build, with
 live Kafka, Postgres, Redis and MLflow.
 
 ---
@@ -400,6 +400,7 @@ make sql-benchmark    # naive vs. mart query timing
 make scale-benchmark  # the same with ten million events (2 minutes, 2 GB, deleted afterwards)
 make causal-demo      # DiD + PSM
 make test             # the full test suite
+make causal-check     # the matching against DoWhy and EconML, in an environment of their own
 make dashboard-test   # the dashboard in a real browser
 make dbt-docs         # lineage graph
 ```
@@ -420,6 +421,7 @@ experimentiq/
 ├── api/                  # FastAPI backend: routers/, ws/, schemas
 ├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
 ├── tests/                # oracle-checked pytest suite (stats, API, services)
+├── causal_check/         # the matching against DoWhy and EconML
 ├── .github/workflows/    # CI: tests with all services, dashboard lint, build and browser tests
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
@@ -481,6 +483,8 @@ experimentiq/
 - Stucchio (2015). *Bayesian A/B Testing at VWO* (expected-loss decision rule).
 - Abadie, Diamond, Hainmueller (2010). *Synthetic Control Methods for Comparative
   Case Studies.*
+- Abadie, Imbens (2006). *Large Sample Properties of Matching Estimators for Average
+  Treatment Effects* (the standard error of the matching).
 
 ---
 

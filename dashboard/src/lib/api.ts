@@ -214,7 +214,8 @@ export interface Causal {
     true_effect: number;
     naive_estimate: number;
     att: number;
-    att_std_err: number;
+    ci_lower: number;
+    ci_upper: number;
     n_treated: number;
     smd_before: Record<string, number>;
     smd_after: Record<string, number>;

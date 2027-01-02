@@ -256,6 +256,7 @@ def test_causal_endpoint(client):
     assert len(after) == 8 and sum(after) / 8 == pytest.approx(scenario["att"])
     # PSM recovers the injected +8 effect (naive is biased high).
     assert abs(body["psm"]["att"] - 8.0) < 1.0
+    assert body["psm"]["ci_lower"] < 8.0 < body["psm"]["ci_upper"]
     assert body["psm"]["naive_estimate"] > body["psm"]["att"]
     # Synthetic control recovers its injected +7 effect with a good pre-period fit.
     sc = body["synthetic_control"]
