@@ -153,7 +153,7 @@ export default function SQLExplorer() {
           onChange={(e) => setTyped(e.target.value)}
           readOnly={starting}
           spellCheck={false}
-          rows={8}
+          rows={Math.min(Math.max(sql.split("\n").length, 8), 20)}
           className="w-full rounded-md border p-3 font-mono text-xs"
           style={{ borderColor: "var(--border)", background: "var(--surface-1)", color: "var(--text-primary)" }}
         />

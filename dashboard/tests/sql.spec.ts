@@ -41,6 +41,9 @@ test("the daily query returns a row per day and group", async ({ page }) => {
 
 test("the funnel shows how many users took each step", async ({ page }) => {
   await page.getByRole("button", { name: "Funnel by variant" }).click();
+  const query = page.getByLabel("SQL query");
+  const lines = (await query.inputValue()).split("\n").length;
+  await expect(query).toHaveJSProperty("rows", lines);         // all of it can be seen
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.getByText(/^2 rows/)).toBeVisible();
   const headers = await page.getByRole("columnheader").allTextContents();
