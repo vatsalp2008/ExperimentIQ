@@ -69,7 +69,8 @@ def built(tmp_path_factory):
 def test_every_users_totals(built):
     assert built(
         "select user_id, sessions, session_seconds, pageviews, checked_pageviews, page_errors, "
-        "load_times, clicks, purchases, revenue, converted from experiment_metrics order by user_id"
+        "list_sort(load_times), clicks, purchases, revenue, converted "     # they come in any order
+        "from experiment_metrics order by user_id"
     ) == [
         ("ann", 2, 300.0, 3, 2, 1, [900.0], 1, 1, 20.0, 1),
         # A visit past midnight counts on both days, without the minutes in between.
