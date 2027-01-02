@@ -73,8 +73,8 @@ test("matching finds the known effect, and says how sure it is", async ({ page }
 test("the cluster example shows which test gets it wrong", async ({ page }) => {
   await page.goto("/#interference");
   const verdictOf = (method: string) => page.locator("div.border").filter({ hasText: method });
-  await expect(verdictOf("Naive (individual-level)")).toContainText("×false positive");
-  await expect(verdictOf("Cluster-level (correct)")).toContainText("✓not significant");
+  await expect(verdictOf("Naive (individual-level)")).toContainText("p = 9.90e-10×false positive");
+  await expect(verdictOf("Cluster-level (correct)")).toContainText("p = 0.129✓not significant");
 });
 
 test("a link opens the panel it names", async ({ page }) => {

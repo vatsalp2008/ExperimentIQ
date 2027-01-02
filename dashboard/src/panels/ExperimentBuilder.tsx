@@ -200,7 +200,7 @@ function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
             onChange={(devices) => setRules({ ...rules, devices })} />
         </fieldset>
 
-        <Field label={<>Traffic to treatment: {Math.round(form.traffic_split * 100)}%</>}>
+        <Field label={<>Traffic to treatment: {Math.round(form.traffic_split * 100)}%</>} hint="10% to 50%">
           <input type="range" min={0.1} max={0.5} step={0.05} value={form.traffic_split}
             onChange={(e) => setForm({ ...form, traffic_split: Number(e.target.value) })} />
         </Field>

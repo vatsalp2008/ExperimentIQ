@@ -35,18 +35,18 @@ export default function InterferencePanel() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Card title="Cluster randomization" subtitle="Null effect, cluster-randomized data — why you must analyze at the cluster level">
+      <Card title="Cluster randomization" subtitle="Whole groups of users get the change together. Here it does nothing, so a significant result is wrong">
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
             <div className="mb-1 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
               Naive (individual-level)
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-2xl font-semibold tabular">{cluster.naive_p_value.toExponential(2)}</span>
+              <span className="text-2xl font-semibold tabular">p = {cluster.naive_p_value.toExponential(2)}</span>
               <Badge color={naive.color} icon={naive.icon}>{naive.label}</Badge>
             </div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Treats correlated within-cluster users as independent → understates SE → false positive.
+              Treats every user as independent, although users of one cluster are alike.
             </div>
           </div>
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
@@ -54,28 +54,27 @@ export default function InterferencePanel() {
               Cluster-level (correct)
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-2xl font-semibold tabular">{cluster.cluster_p_value.toFixed(3)}</span>
+              <span className="text-2xl font-semibold tabular">p = {cluster.cluster_p_value.toFixed(3)}</span>
               <Badge color={clustered.color} icon={clustered.icon}>{clustered.label}</Badge>
             </div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              One observation per cluster → correctly finds no effect (there is none).
+              Compares one average per cluster, and rightly finds no effect.
             </div>
           </div>
         </div>
         <div className="mt-4 grid grid-cols-4 gap-3">
-          <Stat label="ICC" value={cluster.icc.toFixed(3)} sub="intra-cluster corr." />
-          <Stat label="Design effect" value={cluster.design_effect.toFixed(1)} sub="variance inflation" />
+          <Stat label="ICC" value={cluster.icc.toFixed(3)} sub="how alike users of a cluster are" />
+          <Stat label="Design effect" value={cluster.design_effect.toFixed(1)} sub="times the variance" />
           <Stat label="Clusters" value={cluster.n_clusters} />
-          <Stat label="Units" value={cluster.n_units.toLocaleString()} />
+          <Stat label="Users" value={cluster.n_units.toLocaleString()} />
         </div>
         <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-          With ICC {cluster.icc.toFixed(2)}, each cluster's users carry ~{cluster.design_effect.toFixed(0)}× less
-          independent information than the naive test assumes. Randomize clusters to contain spillover; analyze
-          clusters to keep the false-positive rate honest.
+          Assigning whole clusters keeps users from influencing the other group. But then clusters have to be compared,
+          not users: the variance in the naive test is {cluster.design_effect.toFixed(0)} times too small.
         </p>
       </Card>
 
-      <Card title="Spillover detection" subtitle="Do control users' outcomes depend on their exposure to treated peers?">
+      <Card title="Spillover detection" subtitle="Does it change what control users do when more of their peers are treated?">
         <div className="mb-3 flex items-center gap-3">
           <Badge color={spillover.is_present ? COLORS.critical : COLORS.good} icon={spillover.is_present ? "×" : "✓"}>
             {spillover.is_present ? "interference present" : "no spillover"}
@@ -101,8 +100,8 @@ export default function InterferencePanel() {
           </ScatterChart>
         </ResponsiveContainer>
         <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-          A non-zero slope means treatment is leaking into the control arm — the control group is no longer a clean
-          counterfactual, so the headline effect is biased.
+          If the line rises or falls, the change also reaches the control group. Then control no longer shows what
+          happens without the change, and the measured effect is biased.
         </p>
       </Card>
     </div>
