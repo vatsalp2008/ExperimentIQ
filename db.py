@@ -117,11 +117,8 @@ def write_conn():
             con.begin()
             yield con
             con.commit()
-        except BaseException:
-            con.rollback()
-            raise
         finally:
-            con.close()
+            con.close()                    # takes back whatever was not committed
 
 
 def exclusive():

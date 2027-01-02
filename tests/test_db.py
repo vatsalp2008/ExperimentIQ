@@ -111,6 +111,16 @@ def test_a_failed_write_leaves_nothing_behind(small_warehouse):
     assert _count_rows() == 0
 
 
+def test_a_failed_save_says_why(small_warehouse):
+    """Regression: with a full disk, all anybody saw was "cannot rollback"."""
+    with duckdb.connect(str(small_warehouse)) as other:
+        other.execute("create table once (n integer primary key)")
+        with pytest.raises(duckdb.TransactionException, match="duplicate key"):
+            with db.write_conn() as con:
+                con.execute("insert into once values (1)")
+                other.execute("insert into once values (1)")      # and is saved first
+
+
 def test_another_program_is_waited_for_but_not_forever(small_warehouse, monkeypatch):
     other = subprocess.Popen(
         [sys.executable, "-c",
