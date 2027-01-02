@@ -18,7 +18,7 @@ export interface Experiment {
   end_date?: string | null;
   status: string;
   targeting: Targeting;
-  assigned_users: number; // 0: nothing to analyse yet
+  assigned_users: number; // 0: nothing to analyze yet
 }
 
 // A metric an experiment can use as its primary metric or a guardrail.
@@ -86,7 +86,7 @@ export interface Novelty {
   metric: string;
   effect_by_week: number[];
   early_effect: number;
-  stabilised_effect: number;
+  stabilized_effect: number;
   status: "none" | "possible" | "present";
   decay_ratio: number | null;
   p_value: number | null;

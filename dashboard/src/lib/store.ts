@@ -28,7 +28,7 @@ interface State extends Analysis {
   fill: <T>(id: string, how: How, load: () => Promise<T>) => Promise<T>;
 }
 
-async function analyse(id: string): Promise<Analysis> {
+async function analyze(id: string): Promise<Analysis> {
   // An experiment without data has no results; that is not an error of the app.
   const [results, timeseries] = await Promise.allSettled([api.results(id), api.timeseries(id)]);
   return {
@@ -81,7 +81,7 @@ export const useStore = create<State>((set, get) => {
         const id = get().selectedId;
         const experiments = await api.listExperiments();
         if (!id || !experiments.some((e) => e.experiment_id === id)) return await load();
-        const analysis = await analyse(id);
+        const analysis = await analyze(id);
         set({ experiments, warehouseReady: true });
         if (get().selectedId === id) set(analysis); // or another one was picked meanwhile
       } catch {
@@ -107,7 +107,7 @@ export const useStore = create<State>((set, get) => {
 
     loadAnalysis: async (id) => {
       set({ loading: true, resultsError: null });
-      const analysis = await analyse(id);
+      const analysis = await analyze(id);
       if (get().selectedId !== id) return; // another experiment was picked meanwhile
       set({ loading: false, ...analysis });
     },

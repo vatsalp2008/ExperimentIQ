@@ -39,7 +39,7 @@ class EffectPower:
     achieved_power: float
     target_power: float
     is_powered: bool
-    current_n: int           # analysed users, both arms together
+    current_n: int           # analyzed users, both arms together
     required_n: int          # users needed for target_power at the same split
 
 

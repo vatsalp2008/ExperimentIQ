@@ -1,7 +1,7 @@
 """Simulated data for any experiment that has been defined.
 
 Creating an experiment only stores its definition. Until users are assigned and
-their events arrive there is nothing to analyse. This module stands in for that
+their events arrive there is nothing to analyze. This module stands in for that
 traffic: it simulates users with the experiment's own split and metrics, loads them
 into the raw layer, and rebuilds the dbt models.
 

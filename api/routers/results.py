@@ -10,7 +10,7 @@ from db import marts_exist
 router = APIRouter(prefix="/results", tags=["results"])
 
 
-def _read(analyse, experiment_id: str):
+def _read(analyze, experiment_id: str):
     """Run an analysis; no marts is a 503 and no data for the experiment a 404."""
     if not marts_exist():
         raise HTTPException(
@@ -18,7 +18,7 @@ def _read(analyse, experiment_id: str):
             detail="warehouse not built — run `make seed && make dbt-build`",
         )
     try:
-        return analyse(experiment_id)
+        return analyze(experiment_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

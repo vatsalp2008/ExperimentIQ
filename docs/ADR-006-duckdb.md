@@ -21,7 +21,7 @@ porting the DuckDB-specific SQL listed under Consequences.
   of truth — no service layer needed in Phase 1.
 
 ## Consequences
-Some SQL is DuckDB-flavoured (`date_diff`, `filter (where …)`, `list` types). A
+Some SQL is DuckDB-flavored (`date_diff`, `filter (where …)`, `list` types). A
 `safe_divide` macro papers over the BigQuery `SAFE_DIVIDE` used in the spec.
 Timestamps are stored tz-naive UTC to keep `cast(… as date)` deterministic across
 session timezones (see ADR-008).

@@ -256,7 +256,7 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
         show = res.primary.metric.show
         console.print(
             f"[bold]Novelty[/]: {flag} — early effect {show(n.early_effect, '+')} vs "
-            f"stabilised {show(n.stabilised_effect, '+')} ({ratio}{p})."
+            f"stabilized {show(n.stabilized_effect, '+')} ({ratio}{p})."
         )
 
     # --- Bayesian ------------------------------------------------------------
@@ -525,7 +525,7 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"Region vs. region = [bold]{s['region_vs_region']:+.2f}[/]  ← includes their old difference\n"
             f"DiD = [bold]{s['att']:+.2f}[/] (95% CI [{s['ci_lower']:.2f}, {s['ci_upper']:.2f}]); "
             f"parallel trends before the launch: p={s['parallel_trends_p']:.2f}\n"
-            f"[dim]Labelled synthetic scenario: a change launched in one of two regions in week "
+            f"[dim]Labeled synthetic scenario: a change launched in one of two regions in week "
             f"{s['launch_week']}, weekly sales of {s['n_stores']} stores in each.[/]",
             title="Difference-in-Differences: a launch in one region",
             border_style="cyan",
@@ -542,7 +542,7 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"PSM ATT = [bold]{p['att']:+.2f}[/] (95% CI [{p['ci_lower']:.2f}, {p['ci_upper']:.2f}]), "
             f"matched on {p['n_treated']:,} treated units\n"
             f"Covariate balance (SMD before→after): {balance}\n"
-            "[dim]Labelled synthetic observational scenario: adoption and outcome "
+            "[dim]Labeled synthetic observational scenario: adoption and outcome "
             "share two confounders and the feature adds a fixed +8. The naive "
             "comparison over-states it; PSM matches like-for-like, recovers the true "
             "effect, and shrinks the covariate imbalance.[/]",

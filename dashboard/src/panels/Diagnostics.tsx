@@ -58,10 +58,10 @@ function NoveltyCard() {
         <LineChart data={data} margin={{ top: 8, right: 52, bottom: 4, left: 4 }}>
           <CartesianGrid {...gridProps} />
           <XAxis dataKey="week" {...axisProps} label={{ value: "week", position: "insideBottom", offset: -2, fill: COLORS.muted, fontSize: 11 }} />
-          <YAxis {...valueAxis([...n.effect_by_week, n.stabilised_effect])} width={52} />
+          <YAxis {...valueAxis([...n.effect_by_week, n.stabilized_effect])} width={52} />
           <ReferenceLine y={0} stroke={COLORS.baseline} />
-          <ReferenceLine y={n.stabilised_effect} {...referenceLine}
-            label={{ value: rounded(n.stabilised_effect), position: "right", offset: 10, fill: COLORS.textSecondary, fontSize: 11 }} />
+          <ReferenceLine y={n.stabilized_effect} {...referenceLine}
+            label={{ value: rounded(n.stabilized_effect), position: "right", offset: 10, fill: COLORS.textSecondary, fontSize: 11 }} />
           <Tooltip content={<ChartTooltip unit="week" />} />
           <Line dataKey="effect" name="effect" stroke={COLORS.treatment} strokeWidth={2}
             dot={{ r: 4, fill: COLORS.treatment, stroke: COLORS.surface, strokeWidth: 2 }} isAnimationActive={false} />

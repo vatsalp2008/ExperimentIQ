@@ -1,4 +1,4 @@
-"""SRM chi-square validated against scipy; behaviour checks on the hard block."""
+"""SRM chi-square validated against scipy; behavior checks on the hard block."""
 import numpy as np
 from scipy.stats import chisquare
 

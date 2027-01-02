@@ -77,7 +77,7 @@ def test_the_platform_finds_the_right_answer(scenario_warehouse, experiment_id, 
     assert [c.name for c in decision.checks if c.status == "fail"] == should_fail
 
 
-def test_an_experiment_without_an_end_date_is_analysed(scenario_warehouse):
+def test_an_experiment_without_an_end_date_is_analyzed(scenario_warehouse):
     """Regression: its events were compared with a missing date, so none counted."""
     with duckdb.connect(str(scenario_warehouse), read_only=True) as con:
         assert benchmark.run(con, "winner", runs=1).rows_match

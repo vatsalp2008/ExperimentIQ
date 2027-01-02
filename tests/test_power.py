@@ -27,7 +27,7 @@ def test_sample_size_in_ballpark_of_statsmodels():
     n_sm = NormalIndPower().solve_power(
         effect_size=h, alpha=0.05, power=0.80, ratio=1.0, alternative="two-sided"
     )
-    # Different effect-size parameterisation, so allow 15% divergence.
+    # Different effect-size parameterization, so allow 15% divergence.
     assert 0.85 < res.n_per_variant / n_sm < 1.15
 
 

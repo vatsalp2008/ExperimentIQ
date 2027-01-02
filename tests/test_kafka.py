@@ -192,7 +192,7 @@ def test_values_are_read_like_those_in_a_file(kafka, experiment):
         _event("seconds", ts=1_781_085_600, is_bot="true"),
         _event("text", event_type="purchase", revenue="12.50", country="us", device_type="Mobile"),
         _event("nothing", event_type="purchase", revenue=float("nan"), country="NA", page="null",
-               colour="red", session_id=7),
+               color="red", session_id=7),
     ])
     assert _load() == Loaded(n_events=5)
     rows = {row[0]: row[1:] for row in _rows(

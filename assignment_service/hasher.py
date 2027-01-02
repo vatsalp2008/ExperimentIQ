@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 
-# 2**64, used to normalise the top 64 bits of the digest into [0, 1).
+# 2**64, used to normalize the top 64 bits of the digest into [0, 1).
 _UINT64 = 1 << 64
 
 
@@ -25,7 +25,7 @@ def bucket(experiment_id: str, user_id: str) -> float:
     """Return a stable, uniform float in [0, 1) for this user+experiment."""
     key = f"{experiment_id}:{user_id}".encode("utf-8")
     digest = hashlib.md5(key).digest()
-    # Take the first 8 bytes as a big-endian unsigned 64-bit int, normalise.
+    # Take the first 8 bytes as a big-endian unsigned 64-bit int, normalize.
     value = int.from_bytes(digest[:8], "big")
     return value / _UINT64
 

@@ -63,7 +63,7 @@ def propensity_score_matching(
     random_state: int = 0,
     alpha: float = 0.05,
 ) -> PSMResult:
-    """1-to-``n_neighbors`` nearest-neighbour matching on the propensity score."""
+    """1-to-``n_neighbors`` nearest-neighbor matching on the propensity score."""
     data = df[[treatment_col, outcome] + covariates].dropna().copy()
     t = data[treatment_col].to_numpy().astype(int)
     X = data[covariates].to_numpy(dtype=float)

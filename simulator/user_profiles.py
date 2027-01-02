@@ -1,7 +1,7 @@
 """Stable synthetic user profiles.
 
 Each user has a latent ``affinity`` (log-normal) that drives BOTH their
-pre-experiment behaviour and their post-experiment behaviour. This shared latent
+pre-experiment behavior and their post-experiment behavior. This shared latent
 factor is what creates the correlation between the pre-experiment covariate and
 the post-experiment metric that CUPED exploits to reduce variance. Without it,
 CUPED would have nothing to work with.
@@ -53,7 +53,7 @@ def generate_users(
     account_age_days = rng.integers(0, 730 if oldest is None else min(oldest + 1, 730), size=n_users)
     account_age_days[rng.random(n_users) < 0.15] = 0  # ~15% brand-new
 
-    # Latent affinity: log-normal, centred near 1.0, heavy right tail (whales).
+    # Latent affinity: log-normal, centered near 1.0, heavy right tail (whales).
     affinity = rng.lognormal(mean=0.0, sigma=0.6, size=n_users)
 
     # Daily activity probability, correlated with affinity but bounded.
@@ -74,7 +74,7 @@ def generate_users(
 def generate_covariates(users: pd.DataFrame, seed: int = 7) -> pd.DataFrame:
     """Pre-experiment covariates for the 14 days before the experiment.
 
-    Driven by the same latent ``affinity`` as post-experiment behaviour, giving
+    Driven by the same latent ``affinity`` as post-experiment behavior, giving
     ``pre_exp_revenue`` a strong (but not perfect) correlation with post-experiment
     revenue -- the signal CUPED uses.
     """

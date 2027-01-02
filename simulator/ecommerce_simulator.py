@@ -1,4 +1,4 @@
-"""E-commerce behaviour simulator.
+"""E-commerce behavior simulator.
 
 Generates a realistic conversion funnel (pageview -> click -> add_to_cart ->
 purchase) for a two-arm experiment, with:
@@ -35,7 +35,7 @@ from assignment_service.eligibility import Targeting, UserAttributes
 from assignment_service.hasher import assign_variant
 from config import DEFAULT_MIN_EFFECT
 
-# Behaviour without treatment: the probability that a session reaches each funnel
+# Behavior without treatment: the probability that a session reaches each funnel
 # stage, and the average order value (from the project spec).
 FUNNEL_RATES = {"click": 0.12, "cart": 0.08, "purchase": 0.03}
 AVG_ORDER_VALUE = 45.00

@@ -27,7 +27,7 @@ weights fit to match the treated unit's *pre-intervention* trajectory.
 
 ## Consequences
 - Needs several donor units with a decent pre-period; not applicable to the
-  two-arm RCT directly, so the dashboard demonstrates it on a labelled
+  two-arm RCT directly, so the dashboard demonstrates it on a labeled
   multi-market scenario (as with PSM).
 - Weights are fit by constrained least squares (SLSQP: `w ≥ 0`, `Σw = 1`); the
   classic Abadie estimator also weights pre-period predictors, which we omit for

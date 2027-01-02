@@ -2,7 +2,7 @@
 
 Use when you cannot randomize -- e.g. a feature is shipped to one country and you
 want its causal effect. DiD compares the before/after change in the treated group
-to the before/after change in a control group, cancelling out any fixed
+to the before/after change in a control group, canceling out any fixed
 differences between the groups and any shared time trend:
 
     ATT = (treated_post - treated_pre) - (control_post - control_pre)

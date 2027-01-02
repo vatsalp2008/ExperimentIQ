@@ -89,7 +89,7 @@ export function Button({ children, onClick, disabled, secondary, className = "" 
   );
 }
 
-// A labelled form control, with a line of help under it.
+// A labeled form control, with a line of help under it.
 export function Field({ label, hint, children }: {
   label: ReactNode; hint?: ReactNode; children: ReactNode;
 }) {

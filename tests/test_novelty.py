@@ -25,7 +25,7 @@ def test_detects_decaying_effect():
     ts = _timeseries(effect)
     res = novelty.analyze(ts, metric="conversion_rate")
     assert res.is_novelty_present
-    assert res.early_effect > res.stabilised_effect
+    assert res.early_effect > res.stabilized_effect
     assert res.decay_ratio > 1.3
     assert res.p_value < 0.05
     # It is still fading after 3 weeks, so 3 weeks is not enough.
@@ -38,7 +38,7 @@ def test_only_an_improvement_can_fade():
     faster, slower = _timeseries(-fading), _timeseries(fading)
     res = novelty.analyze(faster, metric="conversion_rate", lower_is_better=True)
     assert res.is_novelty_present and res.decay_ratio > 1.3
-    assert res.early_effect < res.stabilised_effect < 0        # reported as it is
+    assert res.early_effect < res.stabilized_effect < 0        # reported as it is
     assert novelty.analyze(faster, metric="conversion_rate").status == "none"
     assert novelty.analyze(slower, metric="conversion_rate", lower_is_better=True).status == "none"
 

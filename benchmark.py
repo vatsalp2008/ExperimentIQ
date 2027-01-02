@@ -1,6 +1,6 @@
 """SQL benchmark: one question, answered from raw events and from the dbt mart.
 
-The question is "how much revenue does each analysed user bring in, per variant?"
+The question is "how much revenue does each analyzed user bring in, per variant?"
 Both queries must return the same rows, otherwise the timing comparison means
 nothing. The raw query therefore repeats the work the dbt models do once: drop
 bots, deduplicate events, keep only events inside the user's experiment window,

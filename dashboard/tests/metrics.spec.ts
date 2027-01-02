@@ -39,7 +39,7 @@ test("with a primary metric in milliseconds, the charts say so", async ({ page }
   await change(page, (results) => {
     const p95 = results.metrics.find((m) => m.name === "load_time_p95")!;
     results.metrics = [{ ...p95, role: "primary" }, ...results.metrics.filter((m) => m !== p95)];
-    Object.assign(results.novelty, { effect_by_week: [-181, -95, -90], stabilised_effect: -92.5 });
+    Object.assign(results.novelty, { effect_by_week: [-181, -95, -90], stabilized_effect: -92.5 });
   });
   await page.goto("/#results");
   await expect(page.getByText("the change in load time (p95) in ms with its 95% interval")).toBeVisible();

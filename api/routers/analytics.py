@@ -78,7 +78,7 @@ def causal(experiment_id: str):
 
 @router.get("/interference", response_model=InterferenceOut)
 def interference():
-    """Cluster-randomization + spillover demonstration (labelled scenarios)."""
+    """Cluster-randomization + spillover demonstration (labeled scenarios)."""
     res = analysis.run_interference_demo()
     return InterferenceOut(cluster=res.cluster, spillover=res.spillover)
 

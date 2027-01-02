@@ -58,7 +58,7 @@ function Estimates({ results }: { results: Results }) {
     <div className="flex flex-col gap-5">
       <DidCard causal={causal} experiment={name} />
 
-      <Card title="Propensity Score Matching" subtitle="Labelled synthetic observational scenario (known +8 effect)">
+      <Card title="Propensity Score Matching" subtitle="Labeled synthetic observational scenario (known +8 effect)">
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="grid grid-cols-3 gap-3 self-start">
             <Stat label="True effect" value={signed(psm.true_effect, 1)} />

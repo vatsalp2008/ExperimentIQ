@@ -35,7 +35,7 @@ export default function InterferencePanel() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Card title="Cluster randomization" subtitle="Null effect, cluster-randomized data — why you must analyse at the cluster level">
+      <Card title="Cluster randomization" subtitle="Null effect, cluster-randomized data — why you must analyze at the cluster level">
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
             <div className="mb-1 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
@@ -70,7 +70,7 @@ export default function InterferencePanel() {
         </div>
         <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
           With ICC {cluster.icc.toFixed(2)}, each cluster's users carry ~{cluster.design_effect.toFixed(0)}× less
-          independent information than the naive test assumes. Randomize clusters to contain spillover; analyse
+          independent information than the naive test assumes. Randomize clusters to contain spillover; analyze
           clusters to keep the false-positive rate honest.
         </p>
       </Card>

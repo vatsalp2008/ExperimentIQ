@@ -281,7 +281,7 @@ class CausalDemoResult:
 
 
 def _did_scenario() -> dict[str, Any]:
-    """Labelled scenario: a change launched in one of two regions; weekly sales per
+    """Labeled scenario: a change launched in one of two regions; weekly sales per
     store, with a known effect.
 
     One region always sold more and both are growing. So "after against before" counts
@@ -318,7 +318,7 @@ def _did_scenario() -> dict[str, Any]:
 
 
 def _synthetic_control_demo() -> dict[str, Any]:
-    """Labelled scenario: one treated market vs. donor markets over 24 weeks,
+    """Labeled scenario: one treated market vs. donor markets over 24 weeks,
     with a known intervention effect at week 16. Shows SC building a bespoke
     control whose pre-period tracks the treated market, then measuring the gap."""
     rng = np.random.default_rng(7)
@@ -355,12 +355,12 @@ class InterferenceDemoResult:
 
 
 def run_interference_demo() -> InterferenceDemoResult:
-    """Two labelled scenarios: (1) cluster-randomized data with a NULL effect,
+    """Two labeled scenarios: (1) cluster-randomized data with a NULL effect,
     showing an instance where the naive individual-level test falsely rejects but
     the correct cluster-level test does not; (2) spillover from treated peers
     contaminating control users."""
     # (1) Cluster randomization under the null. Scan seeds for an illustrative
-    # instance of the naive test's inflated false-positive behaviour.
+    # instance of the naive test's inflated false-positive behavior.
     def make(seed: int, effect: float = 0.0, k: int = 40, m: int = 40):
         rng = np.random.default_rng(seed)
         cids = np.repeat(np.arange(k), m)
@@ -413,7 +413,7 @@ def run_interference_demo() -> InterferenceDemoResult:
 
 
 def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult:
-    """DiD on the real warehouse (pre vs. in-experiment revenue) + labelled synthetic
+    """DiD on the real warehouse (pre vs. in-experiment revenue) + labeled synthetic
     scenarios for DiD over time, PSM and synthetic control. Shared by the CLI and the
     API so they never diverge.
     """
@@ -437,7 +437,7 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
     )
     did_res = did.difference_in_differences(long, outcome="y", unit_col="user")
 
-    # --- PSM: labelled synthetic observational scenario, known +8 effect. -----
+    # --- PSM: labeled synthetic observational scenario, known +8 effect. -----
     rng = np.random.default_rng(0)
     n = 5000
     x1, x2 = rng.normal(0, 1, n), rng.normal(0, 1, n)

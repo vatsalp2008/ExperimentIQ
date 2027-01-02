@@ -20,7 +20,7 @@ during the installation. Every package is installed in one exact version, listed
 `requirements.txt`.
 
 ### 2. DiD/PSM implemented directly; DoWhy and EconML check the matching
-DiD is an OLS regression (statsmodels) and PSM is nearest-neighbour matching on a
+DiD is an OLS regression (statsmodels) and PSM is nearest-neighbor matching on a
 logistic propensity score (scikit-learn). A thin, readable implementation is more
 transparent than a black-box call.
 

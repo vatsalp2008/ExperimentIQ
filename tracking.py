@@ -40,7 +40,7 @@ def record(
     is not there or there is nothing to record.
 
     ``source`` says what it was recorded for. ``result`` is for callers who have just
-    analysed the experiment.
+    analyzed the experiment.
     """
     if not _is_up():
         return None

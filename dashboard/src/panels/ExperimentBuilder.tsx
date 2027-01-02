@@ -38,7 +38,7 @@ function ExperimentList({ metrics }: { metrics: MetricInfo[] }) {
   }
 
   return (
-    <Card title="Experiments" subtitle="Select one to analyse; run lifecycle actions">
+    <Card title="Experiments" subtitle="Select one to analyze; run lifecycle actions">
       <ul className="flex flex-col gap-2">
         {experiments.map((e) => (
           <li

@@ -57,7 +57,7 @@ class ExperimentOut(BaseModel):
     end_date: datetime | None = None
     status: str
     targeting: Targeting        # who can take part
-    assigned_users: int         # 0: nothing to analyse yet
+    assigned_users: int         # 0: nothing to analyze yet
 
 
 class ExperimentCreate(BaseModel):
@@ -170,7 +170,7 @@ class NoveltyOut(BaseModel):
     metric: str
     effect_by_week: list[float]
     early_effect: float
-    stabilised_effect: float
+    stabilized_effect: float
     status: str                 # "none" | "possible" | "present"
     decay_ratio: float | None
     p_value: float | None
@@ -432,7 +432,7 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
         n = r.novelty
         novelty = NoveltyOut(
             metric=n.metric, effect_by_week=n.effect_by_week,
-            early_effect=n.early_effect, stabilised_effect=n.stabilised_effect,
+            early_effect=n.early_effect, stabilized_effect=n.stabilized_effect,
             status=n.status, decay_ratio=n.decay_ratio, p_value=n.p_value,
             recommended_min_duration_days=n.recommended_min_duration_days,
         )
