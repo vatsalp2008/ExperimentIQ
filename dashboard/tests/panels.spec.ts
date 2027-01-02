@@ -77,9 +77,16 @@ test("the cluster example shows which test gets it wrong", async ({ page }) => {
   await expect(verdictOf("Cluster-level (correct)")).toContainText("p = 0.129✓not significant");
 });
 
-test("a link opens the panel it names", async ({ page }) => {
+test("the browser tab shows the project's name and icon", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("ExperimentIQ");
+  // A missing file is no error: the server sends the page instead.
+  const icon = await page.request.get((await page.locator("link[rel=icon]").getAttribute("href"))!);
+  expect(icon.headers()["content-type"]).toBe("image/svg+xml");
+});
+
+test("a link opens the panel it names", async ({ page }) => {
+  await page.goto("/");
   for (const name of ["Diagnostics", "SQL Explorer", "Builder"]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.locator("nav [aria-current=page]")).toHaveText(name);
