@@ -52,5 +52,7 @@ than how to avoid a wrong result from a file that was misunderstood.
   also for simulated events. The report names the other experiments.
 - **Ids that start over in every file are refused** if they are in the warehouse with
   another user or time. Otherwise new events would be taken for known ones.
+- **The API refuses requests from other websites.** A browser sends a file to any address
+  without asking first, and this one can replace an experiment's data.
 - **Four kinds of events** are all there is: page view, click, add to cart and purchase.
   Everything else can be left out or counted as one of them.

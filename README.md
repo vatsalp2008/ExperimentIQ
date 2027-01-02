@@ -237,6 +237,9 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
 uses — so the API and CLI can never disagree.
 
+The API has no login and is meant for your own computer. It answers programs and pages from
+`localhost`, and refuses requests that come from other websites.
+
 ## Dashboard
 
 A **React 19 + TypeScript** dashboard (Vite + Tailwind + Zustand + Recharts) with

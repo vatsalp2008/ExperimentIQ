@@ -1,27 +1,44 @@
 """ExperimentIQ FastAPI application."""
 from __future__ import annotations
 
+import re
+
 import duckdb
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocketException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse
 
 from api.routers import analytics, experiments, health, registry, results
 from api.ws import live_metrics
 from db import OUTDATED, WarehouseUnavailable
 
+# The React dashboard (Phase 4) runs on a different origin in dev. Vite may pick
+# any free port (5173, 5174, …), so allow any localhost origin in dev.
+_DASHBOARD = r"http://(localhost|127\.0\.0\.1):\d+"
+
+
+def _refuse_other_websites(connection: HTTPConnection) -> None:
+    """Any website you visit can send requests to your computer. CORS only keeps it from
+    reading the answers: a file upload or a WebSocket would still get through."""
+    origin = connection.headers.get("origin")       # browsers always say where a page is from
+    if origin is None or re.fullmatch(_DASHBOARD, origin):
+        return
+    if connection.scope["type"] == "websocket":
+        raise WebSocketException(code=1008)
+    raise HTTPException(status_code=403, detail=f"requests from {origin} are not allowed")
+
+
 app = FastAPI(
     title="ExperimentIQ API",
     version="0.2.0",
     description="Experiment CRUD, statistical results, pipeline health, and a "
     "live-metrics WebSocket. Backed by the DuckDB warehouse.",
+    dependencies=[Depends(_refuse_other_websites)],
 )
-
-# The React dashboard (Phase 4) runs on a different origin in dev. Vite may pick
-# any free port (5173, 5174, …), so allow any localhost origin in dev.
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
+    allow_origin_regex=_DASHBOARD,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

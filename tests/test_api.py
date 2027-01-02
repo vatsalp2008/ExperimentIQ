@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import db
 from assignment_service.hasher import bucket
@@ -20,6 +21,26 @@ def test_root(client):
     r = client.get("/")
     assert r.status_code == 200
     assert r.json()["service"] == "ExperimentIQ"
+
+
+@pytest.mark.parametrize("origin, welcome", [
+    (None, True), ("http://localhost:5173", True), ("http://127.0.0.1:4180", True),
+    ("https://localhost.example.com", False), ("http://localhost:5173.example.com", False), ("null", False),
+])
+def test_other_websites_can_change_and_read_nothing(client, warehouse_copy, origin, welcome):
+    """A browser sends an upload to any address without asking first."""
+    headers = {"Origin": origin} if origin else {}
+    upload = {"events": ("e.csv", "user,event,time,group\nx,view,2026-06-01,A\ny,view,2026-06-01,B\n")}
+    options = {"options": '{"existing": "replace"}', "dry_run": "true"}
+    answers = [client.post("/experiments/exp_001/import", files=upload, data=options, headers=headers),
+               client.post("/experiments/exp_001/start", headers=headers),
+               client.get("/experiments", headers=headers)]
+    assert [a.status_code for a in answers] == [200 if welcome else 403] * 3
+    try:
+        with client.websocket_connect("/ws/experiments/exp_001/live", headers=headers) as ws:
+            assert welcome and ws.receive_json()
+    except WebSocketDisconnect as e:
+        assert not welcome and e.code == 1008
 
 
 def test_health(client):
