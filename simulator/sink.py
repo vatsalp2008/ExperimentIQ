@@ -1,13 +1,6 @@
-"""Event/record sinks.
-
-The simulator writes through an :class:`EventSink` interface. The default
-:class:`DuckDBSink` bulk-loads directly into the DuckDB raw layer (zero infra).
-:class:`KafkaSink` streams the same events through Kafka without any change to the
-simulator.
-"""
+"""Rows from a DataFrame into the raw layer of the warehouse."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from pathlib import Path
 
 import duckdb
@@ -28,17 +21,8 @@ def insert(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame) -> int:
     return len(df)
 
 
-class EventSink(ABC):
-    @abstractmethod
-    def write(self, table: str, df: pd.DataFrame) -> int:
-        """Persist ``df`` to ``table`` (unqualified name). Returns rows written."""
-
-    def close(self) -> None:  # pragma: no cover - trivial
-        pass
-
-
-class DuckDBSink(EventSink):
-    """Loads records straight into the DuckDB ``raw`` schema."""
+class DuckDBSink:
+    """Loads records into a warehouse of its own. ``reset``: a new one, in place of the old."""
 
     def __init__(self, db_path: Path | str = DUCKDB_PATH, reset: bool = True):
         self.db_path = Path(db_path)
@@ -55,25 +39,3 @@ class DuckDBSink(EventSink):
 
     def close(self) -> None:
         self.con.close()
-
-
-class KafkaSink(EventSink):
-    """Publishes the event stream to Kafka.
-
-    Only the high-volume ``events`` table streams through Kafka; the dimension
-    tables (experiments/assignments/user_covariates) are configuration data and
-    are seeded straight into DuckDB (see ``cli.py kafka-seed``). A consumer drains
-    the topic into ``raw.events``.
-    """
-
-    def __init__(self):
-        from simulator import kafka_io
-
-        self._kafka_io = kafka_io
-
-    def write(self, table: str, df: pd.DataFrame) -> int:
-        if table != "events":
-            raise NotImplementedError(
-                f"KafkaSink streams only 'events'; seed '{table}' via DuckDBSink"
-            )
-        return self._kafka_io.publish_events(df)

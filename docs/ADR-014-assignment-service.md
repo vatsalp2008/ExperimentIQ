@@ -62,12 +62,11 @@ The spec asks for an assignment service with a log in Postgres and a cache in Re
   assigned under the old one make it fail ([ADR-007](ADR-007-srm-hard-block.md)). Start
   a new experiment instead.
 - **The warehouse knows what was last copied.** The lookup in the API and the dashboard
-  sees a new assignment only after `make sync-assignments`. The service itself knows it
-  right away (`GET /assignments/{experiment_id}/{user_id}`).
+  sees a new assignment only after `make sync-assignments`, or when it has arrived through
+  Kafka. The service itself knows it right away
+  (`GET /assignments/{experiment_id}/{user_id}`).
 - **The demo's users are not in the log.** The simulator assigns them directly in the
   warehouse, with the same hash.
-- **One part of the spec is left out.** Assignments are not published to Kafka. They
-  reach the warehouse by copying, and writing to two systems would need an outbox table
-  so that neither can miss one.
-- **Who can take part** was added later, see [ADR-017](ADR-017-targeting-rules.md).
+- **Added later:** who can take part ([ADR-017](ADR-017-targeting-rules.md)), and sending every
+  new assignment to Kafka ([ADR-020](ADR-020-kafka.md)).
 - There is no login. The service, Postgres and Redis listen on this computer only.

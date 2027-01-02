@@ -7,31 +7,39 @@
     python cli.py import-data       # real events from a CSV, Parquet or JSON file
     python cli.py sql-benchmark     # naive vs. mart query timing
     python cli.py sync-assignments  # Postgres assignment log -> warehouse
+    python cli.py kafka-produce     # simulated data for an experiment, as a stream
+    python cli.py kafka-consume     # Kafka -> warehouse; --follow: results that stay up to date
     python cli.py causal-demo       # DiD + PSM on the warehouse
     python cli.py power             # sample-size calculator
 """
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import get_args
+from typing import Annotated, get_args
 
+import duckdb
 import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
+from rich.progress import track
 from rich.table import Table
 from typer.core import TyperGroup
 
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
 import benchmark
+import db
 import dbt_build
 import event_import
 import experiment_data
+import kafka_io
+import kafka_load
 import tracking
 from assignment_service.models import EventType
 from db import WarehouseUnavailable, read_conn
@@ -43,7 +51,7 @@ from simulator.ecommerce_simulator import (
     generate_events,
 )
 from simulator.scenarios import SCENARIOS
-from simulator.sink import DuckDBSink, KafkaSink
+from simulator.sink import DuckDBSink
 from simulator.user_profiles import generate_covariates, generate_users
 from stats_engine import power as power_mod
 
@@ -57,8 +65,11 @@ class _Commands(TyperGroup):
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
-        except (analysis.NotAnalysable, WarehouseUnavailable) as e:
+        except (analysis.NotAnalysable, WarehouseUnavailable, kafka_io.KafkaUnavailable) as e:
             console.print(f"[red]{e}[/]")
+            raise typer.Exit(1)
+        except dbt_build.DbtBuildError as e:
+            console.print(f"[red]The dbt build failed:[/] {escape(str(e))}", soft_wrap=True)
             raise typer.Exit(1)
 
 
@@ -70,8 +81,12 @@ def seed(
     n_users: int = 20_000,
     n_days: int = 21,
     seed: int = 123,
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask before deleting experiments.")] = False,
 ):
     """Simulate the demo experiment into a NEW warehouse, replacing the current one."""
+    if not yes and (others := _other_experiments()):
+        typer.confirm(
+            f"This deletes the warehouse, with {', '.join(others)} and their data. Go on?", abort=True)
     cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
     console.print(f"Simulating [bold]{n_users:,}[/] users over [bold]{n_days}[/] days…")
 
@@ -99,6 +114,19 @@ def seed(
         f"in {gen_s:.1f}s → {DUCKDB_PATH.name}"
     )
     console.print("Next: [bold]make dbt-build[/] then [bold]make run-experiment[/]")
+
+
+def _other_experiments() -> list[str]:
+    """Those in the warehouse that are not the demo."""
+    if not db.DUCKDB_PATH.exists():
+        return []
+    with read_conn() as con:
+        try:
+            return [name for (name,) in con.execute(
+                "select experiment_id from raw.experiments where experiment_id <> ? order by 1",
+                [DEMO_EXPERIMENT_ID]).fetchall()]
+        except duckdb.CatalogException:         # it has no tables yet
+            return []
 
 
 DbtCommand = StrEnum("DbtCommand", ["build", "run", "test"])
@@ -262,29 +290,39 @@ def _record(experiment_id: str, source: str, result=None):
         console.print(f"[dim]Recorded in MLflow:[/] {url}", soft_wrap=True)
 
 
-ScenarioName = StrEnum("ScenarioName", list(SCENARIOS))
+Scenario = Annotated[
+    StrEnum("Scenario", list(SCENARIOS)), typer.Option(help="What the change does to users.")]
+Users = Annotated[int, typer.Option(min=1_000, max=100_000)]
+Days = Annotated[int, typer.Option(min=7, max=28)]
+Replace = Annotated[bool, typer.Option(help="Delete the experiment's current data first.")]
 
 
-@app.command("generate-data")
-def generate_data(
-    experiment_id: str,
-    scenario: ScenarioName = typer.Option("winner", help="What the change does to users."),
-    users: int = typer.Option(experiment_data.DEFAULT_USERS, min=1_000, max=100_000),
-    days: int = typer.Option(experiment_data.DEFAULT_DAYS, min=7, max=28),
-    replace: bool = typer.Option(False, help="Delete the experiment's current data first."),
-):
-    """Simulate users and events for an experiment you created, and build its marts."""
-    console.print(f"Simulating [bold]{users:,}[/] users over [bold]{days}[/] days, then dbt…")
+@contextmanager
+def _data_problems_explained():
     try:
-        loaded = experiment_data.generate(
-            experiment_id, scenario, n_users=users, n_days=days, replace=replace
-        )
+        yield
     except experiment_data.DataExistsError as e:
         console.print(f"[red]{e}.[/] Add --replace to start over.")
         raise typer.Exit(1)
     except ValueError as e:
         console.print(f"[red]{e}[/]")
         raise typer.Exit(1)
+
+
+@app.command("generate-data")
+def generate_data(
+    experiment_id: str,
+    scenario: Scenario = "winner",
+    users: Users = experiment_data.DEFAULT_USERS,
+    days: Days = experiment_data.DEFAULT_DAYS,
+    replace: Replace = False,
+):
+    """Simulate users and events for an experiment you created, and build its marts."""
+    console.print(f"Simulating [bold]{users:,}[/] users over [bold]{days}[/] days, then dbt…")
+    with _data_problems_explained():
+        loaded = experiment_data.generate(
+            experiment_id, scenario, n_users=users, n_days=days, replace=replace
+        )
     title, color = _VERDICTS[loaded.scenario.expected_verdict]
     console.print(
         f"[green]Loaded[/] {loaded.n_events:,} events, {loaded.start_date:%Y-%m-%d} to "
@@ -540,98 +578,65 @@ def power(
     console.print(table)
 
 
-def _seed_dimensions(cfg: SimConfig):
-    """Write experiments/assignments/covariates to DuckDB, return (users, assignments)."""
-    users = generate_users(cfg.n_users)
-    assignments = build_assignments(users, cfg)
-    sink = DuckDBSink(reset=True)  # fresh warehouse, empty raw.events
-    sink.write("experiments", build_experiment_row(cfg))
-    sink.write("experiment_versions", build_experiment_version_row(cfg))
-    sink.write("user_covariates", generate_covariates(users))
-    sink.write("assignments", assignments)
-    sink.close()
-    return users, assignments
-
-
-def _consume_into_duckdb(idle_timeout: float, expected: int | None) -> int:
-    """Drain the events topic into raw.events. Returns rows loaded."""
-    from simulator import kafka_io
-
-    events = kafka_io.records_to_frame(
-        kafka_io.consume_events(idle_timeout=idle_timeout, max_records=expected)
-    )
-    if events.empty:
-        return 0
-    sink = DuckDBSink(reset=False)  # append; keep dimension tables
-    n = sink.write("events", events)
-    sink.close()
-    return n
-
-
-@app.command("kafka-seed")
-def kafka_seed(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
-    """Seed dimension tables into DuckDB (run before producing/consuming)."""
-    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
-    _seed_dimensions(cfg)
-    console.print("[green]Seeded[/] experiments/assignments/user_covariates into DuckDB.")
-
-
 @app.command("kafka-produce")
-def kafka_produce(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
-    """Generate events and publish them to the Kafka 'raw-events' topic."""
-    from simulator import kafka_io
+def kafka_produce(
+    experiment_id: str,
+    scenario: Scenario = "winner",
+    users: Users = experiment_data.DEFAULT_USERS,
+    days: Days = experiment_data.DEFAULT_DAYS,
+    replace: Replace = False,
+    rate: int = typer.Option(
+        None, min=1, help="Messages per second. Without it, as many as possible."),
+):
+    """Simulate an experiment like generate-data does, and send it through Kafka.
 
-    if not kafka_io.broker_reachable():
-        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
-        raise typer.Exit(1)
-    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
-    users = generate_users(cfg.n_users)
-    assignments = build_assignments(users, cfg)
-    events = generate_events(users, assignments, cfg)
-    console.print(f"Publishing [bold]{len(events):,}[/] events to '{kafka_io.EVENTS_TOPIC}'…")
-    n = KafkaSink().write("events", events)
-    console.print(f"[green]Published[/] {n:,} events.")
+    Users and events come in the order in which they happened. Load them with kafka-consume.
+    """
+    if not kafka_io.is_up():
+        raise kafka_io.KafkaUnavailable
+    console.print(f"Simulating [bold]{users:,}[/] users over [bold]{days}[/] days…")
+    seconds = 0.0
+
+    def send(assignments, events):
+        nonlocal seconds
+        start = time.monotonic()
+        messages = kafka_io.in_order(assignments, events)
+        total = len(assignments) + len(events)
+        kafka_io.publish(track(messages, "Sending to Kafka…", total, console=console), rate)
+        seconds = time.monotonic() - start
+
+    with _data_problems_explained():
+        sent = experiment_data.load(
+            experiment_id, scenario, n_users=users, n_days=days, replace=replace, send=send)
+    console.print(
+        f"[green]Sent[/] {sent.n_events:,} events and {sent.n_users:,} assignments in "
+        f"{seconds:.1f} s, {(sent.n_events + sent.n_users) / seconds:,.0f} per second.\n"
+        "Next, unless it is running already: [bold]make kafka-consume[/]"
+    )
 
 
 @app.command("kafka-consume")
-def kafka_consume(idle_timeout: float = 5.0):
-    """Consume events from Kafka and load them into DuckDB raw.events."""
-    from simulator import kafka_io
+def kafka_consume(
+    follow: bool = typer.Option(
+        False, "--follow", help="Don't stop, and rebuild the models whenever something is new."),
+    every: float = typer.Option(10, min=1, help="With --follow: seconds between two looks."),
+):
+    """Load the events and assignments that are waiting in Kafka into the warehouse."""
+    def tell(text: str) -> None:
+        console.print(f"[dim]{datetime.now():%H:%M:%S}[/] {escape(text)}", soft_wrap=True)
 
-    if not kafka_io.broker_reachable():
-        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
-        raise typer.Exit(1)
-    console.print("Consuming events (until the stream is idle)…")
-    n = _consume_into_duckdb(idle_timeout, expected=None)
-    console.print(f"[green]Loaded[/] {n:,} events into DuckDB. Next: [bold]make dbt-build[/]")
-
-
-@app.command("kafka-roundtrip")
-def kafka_roundtrip(n_users: int = 20_000, n_days: int = 21, seed: int = 123):
-    """Full streaming demo in one process: seed → produce → consume → verify."""
-    from simulator import kafka_io
-
-    if not kafka_io.broker_reachable():
-        console.print(f"[red]No Kafka broker at {kafka_io.BOOTSTRAP}[/] — run `make up` first.")
-        raise typer.Exit(1)
-
-    cfg = SimConfig(n_users=n_users, n_days=n_days, seed=seed)
-    users, assignments = _seed_dimensions(cfg)
-    events = generate_events(users, assignments, cfg)
-
-    console.print(f"Producing [bold]{len(events):,}[/] events → Kafka…")
-    published = KafkaSink().write("events", events)
-    console.print("Consuming back from Kafka → DuckDB…")
-    loaded = _consume_into_duckdb(idle_timeout=6.0, expected=published)
-
-    ok = loaded == published
-    console.print(
-        f"[{'green' if ok else 'red'}]{'✓' if ok else '✗'}[/] "
-        f"published {published:,} == loaded {loaded:,}: {ok}. "
-        "Next: [bold]make dbt-build && make run-experiment[/]"
-    )
-    if not ok:
-        raise typer.Exit(1)
+    if follow:
+        tell(f"Loading what arrives in Kafka, every {every:g} seconds. Ctrl-C ends it.")
+        try:
+            kafka_load.follow(every, tell)
+        except KeyboardInterrupt:
+            tell("Stopped. The next time it goes on from here.")
+            return
+    with kafka_load.Loader() as loader:
+        loaded = loader.load()
+    console.print(f"[green]Loaded[/] {escape(str(loaded))}", soft_wrap=True)
+    if loaded.n_stored:
+        console.print("Next: [bold]make dbt-build[/]")
 
 
 if __name__ == "__main__":

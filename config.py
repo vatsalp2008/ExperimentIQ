@@ -22,6 +22,7 @@ POSTGRES_URL = os.environ.get(
 )
 REDIS_URL = os.environ.get("EXPERIMENTIQ_REDIS_URL", "redis://127.0.0.1:6380/0")
 MLFLOW_URL = os.environ.get("EXPERIMENTIQ_MLFLOW_URL", "http://127.0.0.1:5001")
+KAFKA_BOOTSTRAP = os.environ.get("EXPERIMENTIQ_KAFKA_BOOTSTRAP", "127.0.0.1:9092")
 
 # Schemas
 RAW_SCHEMA = "raw"

@@ -159,3 +159,13 @@ def marts_exist() -> bool:
             "select 1 from information_schema.tables "
             "where table_schema = 'main' and table_name = 'experiment_metrics'"
         ).fetchone())
+
+
+def last_build() -> str | None:
+    """When the marts were last built, in ISO 8601. None: never, or that build has failed."""
+    with read_conn() as con:
+        try:
+            notes = con.execute("select built_at from raw.last_build").fetchall()
+        except duckdb.CatalogException:         # an older warehouse, without such notes
+            return None
+    return f"{notes[0][0].isoformat()}Z" if notes else None

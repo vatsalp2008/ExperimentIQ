@@ -230,6 +230,15 @@ def test_a_log_from_before_there_were_rules_goes_on(postgres):
         assert log.assign("exp", "bob", 0.5, {"country": "US"})[0].eligibility == {"country": "US"}
 
 
+def test_a_log_from_before_it_went_to_kafka_is_sent_as_a_whole(postgres):
+    with AssignmentLog() as log:
+        log.assign("exp", "alice", 0.5, EVERYBODY)
+    with psycopg.connect(POSTGRES_URL) as con:
+        con.execute("alter table assignments drop column published_at")
+    with AssignmentLog() as log:
+        assert log.count_unpublished() == 1
+
+
 def test_a_warehouse_from_before_there_were_rules_is_explained(service, experiment, warehouse_copy):
     with duckdb.connect(str(warehouse_copy)) as con:
         con.execute("alter table raw.experiments drop column targeting")
@@ -265,9 +274,10 @@ def test_a_slow_request_cannot_bring_old_settings_back(redis_server, api, experi
 
 # --- Without the services -----------------------------------------------------
 def test_without_redis_it_works_as_before(service, api, experiment, monkeypatch):
-    assert service.get("/health").json() == {"status": "ok", "postgres": True, "redis": True}
+    health = {"status": "ok", "postgres": True, "redis": True, "kafka": False, "unpublished": 0}
+    assert service.get("/health").json() == health
     monkeypatch.setattr(settings, "_redis", redis.Redis.from_url(f"redis://{NOTHING_THERE}"))
-    assert service.get("/health").json() == {"status": "ok", "postgres": True, "redis": False}
+    assert service.get("/health").json() == health | {"redis": False}
     assert _ask(service, experiment, "alice").status_code == 201
     assert api.post(f"/experiments/{experiment}/stop").status_code == 200
     assert _ask(service, experiment, "bob").status_code == 409
@@ -277,7 +287,8 @@ def test_without_postgres_nobody_is_assigned(service, experiment, monkeypatch):
     monkeypatch.setattr(main.app.state, "log", AssignmentLog(f"postgresql://{NOTHING_THERE}/none"))
     r = _ask(service, experiment, "alice")
     assert r.status_code == 503 and "make up" in r.json()["detail"]
-    assert service.get("/health").json()["postgres"] is False
+    health = service.get("/health").json()
+    assert health["postgres"] is False and health["unpublished"] is None
 
 
 def test_it_recovers_when_postgres_was_restarted(service, experiment):

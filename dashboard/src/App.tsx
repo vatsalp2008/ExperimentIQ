@@ -6,7 +6,7 @@ import Diagnostics from "./panels/Diagnostics";
 import CausalInference from "./panels/CausalInference";
 import InterferencePanel from "./panels/Interference";
 import SQLExplorer from "./panels/SQLExplorer";
-import { COLORS } from "./lib/theme";
+import { COLORS, formatTime } from "./lib/theme";
 
 const TABS = [
   { id: "builder", label: "Builder", el: <ExperimentBuilder /> },
@@ -22,15 +22,17 @@ const tabFromHash = () =>
   TABS.find((t) => t.id === window.location.hash.slice(1)) ?? TABS[0];
 
 export default function App() {
-  const { init, warehouseReady, error, experiments, selectedId, select } = useStore();
+  const { connected, warehouseReady, builtAt, error, experiments, selectedId, select } = useStore();
   const [tab, setTab] = useState(tabFromHash);
 
-  useEffect(() => { init(); }, [init]);
   useEffect(() => {
     const onChange = () => setTab(tabFromHash());
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
+
+  const [state, color] = !connected ? ["API not reachable", COLORS.critical]
+    : warehouseReady ? ["warehouse ready", COLORS.good] : ["warehouse not built", COLORS.warning];
 
   return (
     <div className="mx-auto min-h-full max-w-6xl px-6 py-6">
@@ -42,10 +44,15 @@ export default function App() {
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs"
-          style={{ color: "var(--text-secondary)", background: `color-mix(in srgb, ${warehouseReady ? COLORS.good : COLORS.warning} 12%, transparent)` }}>
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: warehouseReady ? COLORS.good : COLORS.warning }} />
-          {warehouseReady ? "warehouse ready" : "warehouse not built"}
+          style={{ color: "var(--text-secondary)", background: `color-mix(in srgb, ${color} 12%, transparent)` }}>
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+          {state}
         </span>
+        {builtAt && (
+          <time dateTime={builtAt} className="text-xs tabular" style={{ color: "var(--text-muted)" }}>
+            Results from {formatTime(builtAt)}
+          </time>
+        )}
 
         {experiments.length > 0 && (
           <select value={selectedId ?? ""} onChange={(e) => select(e.target.value)}
@@ -69,14 +76,12 @@ export default function App() {
         ))}
       </nav>
 
-      {error && (
+      {error ? (
         <div className="mb-4 rounded-lg border px-4 py-2 text-sm"
           style={{ borderColor: COLORS.critical, color: COLORS.critical, background: `color-mix(in srgb, ${COLORS.critical} 8%, transparent)` }}>
-          {error} — is the API running on :8000? Try <code>make api</code>.
+          {error}{!connected && <> — is the API running on :8000? Try <code>make api</code>.</>}
         </div>
-      )}
-
-      <main>{tab.el}</main>
+      ) : <main>{tab.el}</main>}
     </div>
   );
 }

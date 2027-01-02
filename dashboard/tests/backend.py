@@ -23,6 +23,7 @@ def main(port: int, n_users: int) -> None:
             "EXPERIMENTIQ_DUCKDB": f"{folder}/test.duckdb",
             "EXPERIMENTIQ_MLFLOW_URL": "",
             "EXPERIMENTIQ_REDIS_URL": "redis://127.0.0.1:1",
+            "EXPERIMENTIQ_KAFKA_BOOTSTRAP": "",
             "DBT_TARGET_PATH": f"{folder}/target",
             "DBT_LOG_PATH": f"{folder}/logs",
         }

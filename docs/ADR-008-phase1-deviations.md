@@ -33,6 +33,8 @@ drops in behind the same interface in a later phase without touching the
 simulator. This keeps the "Kafka pipeline" story available without blocking the
 analytical core.
 
+Kafka is there by now, and not only for the simulator ([ADR-020](ADR-020-kafka.md)).
+
 ### 4. tz-naive UTC timestamps
 `TIMESTAMPTZ` cast to a date depends on the session timezone, which made daily
 metric bucketing non-deterministic (a spurious extra "week" appeared under a

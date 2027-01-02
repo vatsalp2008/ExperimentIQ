@@ -15,7 +15,7 @@ rows take a few seconds.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -239,7 +239,7 @@ class _Staging:
             self._count()
         if report.n_users_before and self.options.existing is None:
             report.problems.append(
-                f"The experiment already has data of {_n(report.n_users_before, 'user')}. "
+                f"The experiment already has data of {n_of(report.n_users_before, 'user')}. "
                 "Add to it, or replace it?"
             )
         report.ready = not report.problems and (self.options.skip_bad_rows or not report.bad_rows)
@@ -276,7 +276,7 @@ class _Staging:
         if broken := file.broken_lines(self.con):
             count, line, error = broken
             self.report.bad_rows.append(
-                f"{_n(count, 'line')} of '{file.path.name}' can't be read (line {line}: {error})."
+                f"{n_of(count, 'line')} of '{file.path.name}' can't be read (line {line}: {error})."
             )
 
     def _name_events(self) -> bool:
@@ -305,29 +305,10 @@ class _Staging:
 
     def _read_values(self) -> None:
         """Create ``events_read``: numbers and times instead of text, and what is wrong."""
-        self.con.execute(f"""
-            create table events_read as
-            with typed as (
-                select
-                    row, user_id, event_type as event, ours as event_type, variant,
-                    session_id, event_id, page, lower(device_type) as device_type,
-                    upper(country) as country,
-                    ts as ts_text,
-                    read_time(ts, {self._date_formats("events", "ts")}) as ts,
-                    revenue as revenue_text,
-                    read_number(revenue) as revenue,
-                    load_time_ms as load_time_text,
-                    read_number(load_time_ms) as load_time_ms,
-                    is_error as is_error_text,
-                    try_cast(is_error as boolean) as is_error,
-                    is_bot as is_bot_text,
-                    try_cast(is_bot as boolean) as is_bot,
-                    received_at as received_text,
-                    read_time(received_at, {self._date_formats("events", "received_at")}) as received_at
-                from events left join event_names on event_type = theirs
-            )
-            select *, {_first_problem(_EVENT_CHECKS)} as problem from typed
-        """)
+        named = ("select * exclude (theirs, ours) replace (ours as event_type), event_type as event "
+                 "from events left join event_names on event_type = theirs")
+        self.con.execute("create table events_read as " + typed_events(
+            named, self._date_formats("events", "ts"), self._date_formats("events", "received_at")))
         self._report_bad_rows("events_read")
 
     def _report_bad_rows(self, table: str) -> None:
@@ -336,7 +317,7 @@ class _Staging:
             "where problem is not null group by 1 order by 3"
         ):
             example = f"row {row:,}" + (f": '{value}'" if value else "")
-            self.report.bad_rows.append(f"{_n(count, 'row')} with {what} ({example}).")
+            self.report.bad_rows.append(f"{n_of(count, 'row')} with {what} ({example}).")
 
     def _date_formats(self, table: str, column: str) -> list[str]:
         order = self.options.date_order or date_order(self.con, table, column)
@@ -399,7 +380,7 @@ class _Staging:
         n, example = self._all("select count(*), min(user_id) from members where n_variants > 1")[0]
         if n:
             report.bad_rows.append(
-                f"{_n(n, 'user')} in both groups (such as '{example}'). Leaving them out takes "
+                f"{n_of(n, 'user')} in both groups (such as '{example}'). Leaving them out takes "
                 "all their events with them.")
 
     def _read_assignments(self, path: Path) -> None:
@@ -415,7 +396,7 @@ class _Staging:
             create table assignments_read as
             select row, user_id, variant,
                 read_time(assigned_at, {self._date_formats("assignments", "assigned_at")}) as since,
-                {_first_problem(_ASSIGNMENT_CHECKS)} as problem
+                {first_problem(_ASSIGNMENT_CHECKS)} as problem
             from assignments
         """)
         before = len(report.bad_rows)
@@ -504,12 +485,12 @@ class _Staging:
                 "Choose another column for the event's id, or none.")
         elif twice:
             self.report.notes.append(
-                f"{_n(twice, 'row')} with the same id as another row. Each event counts once.")
+                f"{n_of(twice, 'row')} with the same id as another row. Each event counts once.")
         self.con.execute(
             "delete from new_events where row not in (select min(row) from new_events group by event_id)")
         if not column and (n := self._all("select count(*) from new_events where nth > 1")[0][0]):
             self.report.notes.append(
-                f"{_n(n, 'row')} with the same user, event and time as another row. Each one "
+                f"{n_of(n, 'row')} with the same user, event and time as another row. Each one "
                 "counts, because there is no column with an id.")
         self.con.execute("alter table new_events drop row; alter table new_events drop nth")
 
@@ -558,17 +539,17 @@ class _Staging:
         outside = self._all("select count(distinct user_id) from events_read "
                             "where user_id is not null and user_id not in (select user_id from members)")[0][0]
         if outside:
-            report.notes.append(f"Left out: {_n(outside, 'user')} without a group.")
+            report.notes.append(f"Left out: {n_of(outside, 'user')} without a group.")
         if too_late:
-            report.notes.append(f"Not counted: {_n(too_late, 'event')} from after the "
+            report.notes.append(f"Not counted: {n_of(too_late, 'event')} from after the "
                                 f"experiment's last day ({report.last_day}).")
         # When adding, the events of the others can be in the warehouse already.
         idle = self._all("select count(*) from members where n_variants = 1")[0][0] - n_users
         if idle and self.options.existing != "add":
-            report.notes.append(f"Not counted: {_n(idle, 'user')} with a group, but without an "
+            report.notes.append(f"Not counted: {n_of(idle, 'user')} with a group, but without an "
                                 "event during the experiment. Results are per active user.")
         for other, count in self._count_shared_users():
-            report.notes.append(f"Also in '{other}': {_n(count, 'user')}. All events of a user "
+            report.notes.append(f"Also in '{other}': {n_of(count, 'user')}. All events of a user "
                                 "count for every experiment they are in.")
         check = srm.check(report.n_control, report.n_treatment, expected_split=self.split)
         if check.is_srm:
@@ -582,7 +563,7 @@ class _Staging:
         elif "revenue" not in columns:
             report.notes.append("There is no column for revenue, so it stays at zero.")
         elif unpaid:
-            report.notes.append(f"{_n(unpaid, 'purchase')} without revenue: counted as a "
+            report.notes.append(f"{n_of(unpaid, 'purchase')} without revenue: counted as a "
                                 "purchase, with a revenue of zero.")
         if not {"load_time_ms", "is_error"} & set(columns):
             report.notes.append("Load times and errors are not in the file, so their metrics "
@@ -596,7 +577,7 @@ class _Staging:
         if purchases:
             report.notes.append(
                 "CUPED uses the 14 days before the experiment. The file has events of "
-                f"{_n(with_history, 'user')} from then." if with_history else
+                f"{n_of(with_history, 'user')} from then." if with_history else
                 "There is nothing from before the experiment, so CUPED can't make it more precise.")
 
     def _count_shared_users(self) -> list[tuple[str, int]]:
@@ -689,11 +670,38 @@ def _simple(name: str) -> str:
     return re.sub("[^a-z0-9]", "", name.rpartition(".")[2].lower())
 
 
-def _first_problem(checks: list[tuple[str, str, str]]) -> str:
+def typed_events(
+    source: str, ts_formats: str = "null", received_formats: str = "null",
+    more_checks: Sequence[tuple[str, str, str]] = (),
+) -> str:
+    """SQL for the events of ``source``, all text so far, with numbers and times, and with
+    what is wrong with each (``problem``). Without formats, a time has to be ISO 8601."""
+    return f"""
+        with typed as (
+            select
+                * replace (
+                    lower(device_type) as device_type,
+                    upper(country) as country,
+                    read_time(ts, {ts_formats}) as ts,
+                    read_number(revenue) as revenue,
+                    read_number(load_time_ms) as load_time_ms,
+                    try_cast(is_error as boolean) as is_error,
+                    try_cast(is_bot as boolean) as is_bot,
+                    read_time(received_at, {received_formats}) as received_at
+                ),
+                ts as ts_text, revenue as revenue_text, load_time_ms as load_time_text,
+                is_error as is_error_text, is_bot as is_bot_text, received_at as received_text
+            from ({source})
+        )
+        select *, {first_problem([*more_checks, *_EVENT_CHECKS])} as problem from typed
+    """
+
+
+def first_problem(checks: Iterable[tuple[str, str, str]]) -> str:
     """SQL for what is wrong with a row, and the value to show for it. NULL: nothing."""
     cases = (f"when {wrong} then {{'what': '{what}', 'value': {value}}}" for what, wrong, value in checks)
     return f"case {' '.join(cases)} end"
 
 
-def _n(count: int, what: str) -> str:
+def n_of(count: int, what: str) -> str:
     return f"{count:,} {what}{'' if count == 1 else 's'}"

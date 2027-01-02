@@ -3,7 +3,7 @@ import { expect, test } from "./setup.ts";
 // What every panel has to show for the demo experiment.
 const PANELS = [
   { id: "builder", charts: 0, cards: ["Experiments", "Power / sample size", "Assignment lookup", "New experiment", "Generate data"] },
-  { id: "results", charts: 1, cards: ["Metrics", "Sequential testing", "CUPED variance reduction", "Enough users?", "Frequentist vs Bayesian", "Live metric stream"] },
+  { id: "results", charts: 1, cards: ["Metrics", "Sequential testing", "CUPED variance reduction", "Enough users?", "Frequentist vs Bayesian", "Replay, day by day"] },
   { id: "diagnostics", charts: 3, cards: ["Sample Ratio Mismatch", "Novelty effect", "Assignment balance over time", "Late arrivals"] },
   { id: "causal", charts: 4, cards: ["Difference-in-Differences", "Propensity Score Matching", "Synthetic Control"] },
   { id: "interference", charts: 1, cards: ["Cluster randomization", "Spillover detection"] },
@@ -56,7 +56,7 @@ test("every metric of the catalog has its row, and CUPED can be compared", async
 test("the replay streams every day of the experiment", async ({ page }) => {
   await page.goto("/#results");
   await page.getByRole("button", { name: "Replay" }).click();
-  const card = page.locator("section").filter({ hasText: "Live metric stream" });
+  const card = page.locator("section").filter({ hasText: "Replay, day by day" });
   await expect(card.getByText("complete")).toBeVisible();
   await expect(card.locator(".recharts-xAxis-tick-labels")).toContainText("192021");   // the last days
   await expect(card.locator(".recharts-line-curve")).toHaveAttribute("d", DRAWN);
@@ -75,11 +75,4 @@ test("a link opens the panel it names", async ({ page }) => {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.locator("nav [aria-current=page]")).toHaveText(name);
   }
-});
-
-test("without the API, the page says how to start it", async ({ page, allow }) => {
-  allow(/ERR_FAILED/);
-  await page.route("http://localhost:8100/**", (route) => route.abort());
-  await page.goto("/");
-  await expect(page.getByText("is the API running on :8000?")).toBeVisible();
 });

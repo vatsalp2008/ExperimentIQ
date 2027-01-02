@@ -18,16 +18,18 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 
+import kafka_io
 from assignment_service import settings
 from assignment_service.eligibility import UserAttributes
 from assignment_service.log import AssignmentLog, LogUnavailable
 from assignment_service.models import Variant
+from assignment_service.publisher import Publisher
 from db import OUTDATED, WarehouseUnavailable
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    with AssignmentLog() as app.state.log:
+    with AssignmentLog() as app.state.log, Publisher(app.state.log):
         yield
 
 
@@ -102,8 +104,13 @@ def look_up(experiment_id: Id, user_id: Id, log: Log):
 
 @app.get("/health")
 def health(log: Log):
-    """Assigning needs Postgres. Without Redis it is only slower."""
-    return {"status": "ok", "postgres": log.is_up(), "redis": settings.cache_is_up()}
+    """Assigning needs Postgres. Without Redis it is only slower. Without Kafka, the
+    assignments wait until it is there (``unpublished``)."""
+    postgres = log.is_up()
+    return {
+        "status": "ok", "postgres": postgres, "redis": settings.cache_is_up(),
+        "kafka": kafka_io.is_up(), "unpublished": log.count_unpublished() if postgres else None,
+    }
 
 
 @app.exception_handler(LogUnavailable)

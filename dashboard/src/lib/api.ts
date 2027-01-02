@@ -346,7 +346,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => req<{ status: string; warehouse_ready: boolean }>("/health"),
+  health: () => req<{ status: string; warehouse_ready: boolean; built_at: string | null }>("/health"),
   listExperiments: () => req<Experiment[]>("/experiments"),
   getExperiment: (id: string) => req<Experiment>(`/experiments/${id}`),
   createExperiment: (body: Partial<Experiment>) =>

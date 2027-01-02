@@ -3,7 +3,7 @@ import {
   Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { api, type Causal } from "../lib/api";
+import { api, type Causal, type Results } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Card, Empty, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
@@ -17,29 +17,29 @@ const valueLabel = {
 } as const;
 
 export default function CausalInference() {
-  const { experiments, selectedId, results } = useStore();
+  const results = useStore((s) => s.results);
+  return results ? <Estimates results={results} /> : <NoResults />;
+}
+
+function Estimates({ results }: { results: Results }) {
+  const experiments = useStore((s) => s.experiments);
   const [causal, setCausal] = useState<Causal | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
 
+  // `results` is a new object after every new build, so this keeps up with them.
   useEffect(() => {
-    if (!selectedId) return;
-    setCausal(null);
-    setError(null);
-    setLoading(true);
-    api.causal(selectedId)
-      .then(setCausal)
-      .catch((e) => setError((e as Error).message))
-      .finally(() => setLoading(false));
-  }, [selectedId]);
+    let current = true;
+    api.causal(results.experiment_id)
+      .then((c) => { if (current) { setCausal(c); setError(null); } })
+      .catch((e: Error) => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [results]);
 
-  if (!results) return <NoResults />;
-  if (loading) return <Empty>Estimating DiD &amp; PSM…</Empty>;
   if (error) return <Empty>Causal analysis unavailable: {error}</Empty>;
-  if (!causal) return <Empty>Select an experiment to run causal analysis.</Empty>;
+  if (!causal) return <Empty>Estimating DiD &amp; PSM…</Empty>;
 
   const { psm, synthetic_control: scd } = causal;
-  const name = experiments.find((e) => e.experiment_id === selectedId)?.name ?? "this experiment";
+  const name = experiments.find((e) => e.experiment_id === results.experiment_id)?.name ?? "this experiment";
 
   // SMD |before| vs |after| per covariate — matching should shrink imbalance.
   const balance = Object.keys(psm.smd_before).map((k) => ({

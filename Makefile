@@ -10,8 +10,7 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install update-packages seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark scale-benchmark causal-demo power test demo \
-        api up down assignments sync-assignments \
-        kafka-seed kafka-produce kafka-consume kafka-roundtrip \
+        api up down assignments sync-assignments kafka-consume \
         dashboard dashboard-install dashboard-test
 
 help:  ## Show available commands
@@ -75,30 +74,22 @@ api:  ## Start the FastAPI backend (http://localhost:8000/docs)
 # --- Optional services (Docker) -----------------------------------------------
 up:  ## Start Kafka, Postgres, Redis and MLflow, and wait until they are ready
 	docker compose up -d --wait
-	@echo "Ready. Next: make kafka-roundtrip, make assignments, or open http://localhost:5001 (MLflow)"
+	@echo "Ready. Next: make assignments, make kafka-consume, or open http://localhost:5001 (MLflow)"
 
-down:  ## Stop and remove them (the assignment log and MLflow's runs are kept)
+down:  ## Stop and remove them (their data is kept, except for the cache)
 	docker compose down
 
 # --- Assignment service -------------------------------------------------------
 assignments:  ## Start the assignment service (http://localhost:8001/docs)
 	$(VENV)/bin/uvicorn assignment_service.main:app --port 8001
 
-sync-assignments:  ## Copy the service's assignment log into the warehouse
+sync-assignments:  ## Copy the service's assignment log into the warehouse, without Kafka
 	$(PY) cli.py sync-assignments
 
 # --- Kafka streaming ----------------------------------------------------------
-kafka-seed:  ## Seed dimension tables into DuckDB (before produce/consume)
-	$(PY) cli.py kafka-seed
-
-kafka-produce:  ## Publish simulated events to the Kafka topic
-	$(PY) cli.py kafka-produce
-
-kafka-consume:  ## Drain the Kafka topic into DuckDB raw.events
-	$(PY) cli.py kafka-consume
-
-kafka-roundtrip:  ## One-shot streaming demo: seed -> produce -> consume -> verify
-	$(PY) cli.py kafka-roundtrip
+# To send something: python cli.py kafka-produce --help
+kafka-consume:  ## Load what arrives in Kafka, and keep the results up to date
+	$(PY) cli.py kafka-consume --follow
 
 # --- React dashboard ----------------------------------------------------------
 # `npm install` would rewrite the lockfile, and with npm 11 CI then can't use it.

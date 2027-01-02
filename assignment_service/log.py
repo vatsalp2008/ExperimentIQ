@@ -10,11 +10,11 @@ key makes a second group for the same user impossible, whatever the code does.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import psycopg
-from psycopg.rows import class_row
+from psycopg.rows import class_row, scalar_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
@@ -33,7 +33,11 @@ create table if not exists assignments (
 );
 -- Before there were targeting rules, everybody could take part.
 alter table assignments add column if not exists
-    eligibility   jsonb       not null default '{"all_users": true}'
+    eligibility   jsonb       not null default '{"all_users": true}';
+-- When Kafka was told about it (see publisher.py).
+alter table assignments add column if not exists published_at timestamptz;
+create index if not exists assignments_unpublished on assignments (assigned_at)
+    where published_at is null
 """
 _COLUMNS = "assignment_id::text, experiment_id, user_id, variant, assigned_at, eligibility"
 _START_TIMEOUT_S = 5
@@ -101,6 +105,32 @@ class AssignmentLog:
     def all(self) -> list[Assignment]:
         with self._connection() as con:
             return con.execute(f"select {_COLUMNS} from assignments").fetchall()
+
+    def publish(self, send: Callable[[list[Assignment]], None], limit: int) -> int:
+        """Give ``send`` the oldest assignments that nobody has published yet, and write down
+        that they are. If it raises an error, they are not. Returns how many there were."""
+        with self._connection() as con, con.transaction():
+            # If several workers do this at once, each one gets other rows.
+            batch = con.execute(
+                f"select {_COLUMNS} from assignments where published_at is null "
+                "order by assigned_at limit %s for update skip locked", [limit],
+            ).fetchall()
+            if batch:
+                send(batch)
+                # Not before: a second request for one of these users would have to wait
+                # until Kafka has answered.
+                con.execute(
+                    "update assignments set published_at = now() "
+                    "from unnest(%s::text[], %s::text[]) as sent (e, u) "
+                    "where experiment_id = e and user_id = u",
+                    [[a.experiment_id for a in batch], [a.user_id for a in batch]],
+                )
+        return len(batch)
+
+    def count_unpublished(self) -> int:
+        with self._connection() as con, con.cursor(row_factory=scalar_row) as cursor:
+            return cursor.execute(
+                "select count(*) from assignments where published_at is null").fetchone()
 
     def is_up(self) -> bool:
         try:

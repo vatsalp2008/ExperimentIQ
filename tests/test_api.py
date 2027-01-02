@@ -1,5 +1,6 @@
 """API tests via FastAPI TestClient, against the temporary warehouse from conftest."""
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,6 +50,16 @@ def test_health(client):
     body = r.json()
     assert body["status"] == "ok"
     assert body["warehouse_ready"] is True
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(body["built_at"])
+    assert timedelta(0) < age < timedelta(hours=1)
+
+
+def test_health_without_results(client, warehouse_copy):
+    with db.write_conn() as con:
+        con.execute("drop table raw.last_build")            # a warehouse from before there was one
+    assert client.get("/health").json() == {"status": "ok", "warehouse_ready": True, "built_at": None}
+    warehouse_copy.unlink()
+    assert client.get("/health").json() == {"status": "ok", "warehouse_ready": False, "built_at": None}
 
 
 def test_list_and_get_experiment(client):

@@ -45,12 +45,12 @@ function DecisionBanner({ decision, n }: { decision: Decision; n: string }) {
   );
 }
 
-function LiveStream({ experimentId, metric }: { experimentId: string; metric: MetricInfo }) {
+function Replay({ experimentId, metric }: { experimentId: string; metric: MetricInfo }) {
   const { days, status, start, stop } = useLiveMetrics(experimentId);
   const data = days.map((d) => ({ day: d.day, effect: d.estimate, interval: [d.ci_lower, d.ci_upper] }));
   return (
-    <Card title="Live metric stream"
-      subtitle={`Replays the experiment over a WebSocket: the change in ${metric.label.toLowerCase()}${metric.unit && ` in ${metric.unit}`} with its 95% interval, narrowing as data comes in`}>
+    <Card title="Replay, day by day"
+      subtitle={`The change in ${metric.label.toLowerCase()}${metric.unit && ` in ${metric.unit}`} with its 95% interval, which gets narrower as data comes in`}>
       <div className="mb-3 flex items-center gap-2">
         <Button onClick={() => start(200)}>{status === "streaming" ? "Streaming…" : "Replay"}</Button>
         <Button onClick={stop} secondary>Stop</Button>
@@ -201,7 +201,7 @@ export default function LiveResults() {
 
       <ConversionCard results={results} />
 
-      <LiveStream key={results.experiment_id} experimentId={results.experiment_id} metric={results.metrics[0]} />
+      <Replay key={results.experiment_id} experimentId={results.experiment_id} metric={results.metrics[0]} />
     </div>
   );
 }

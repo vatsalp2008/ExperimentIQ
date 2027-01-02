@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
 import duckdb
+import pandas as pd
 
 import db
 from assignment_service.eligibility import Targeting
@@ -60,11 +62,15 @@ def load(
     n_users: int = DEFAULT_USERS,
     n_days: int = DEFAULT_DAYS,
     replace: bool = False,
+    send: Callable[[pd.DataFrame, pd.DataFrame], None] | None = None,
 ) -> LoadedData:
     """Simulate users and events for an experiment and write them to the raw layer.
 
     The experiment runs for ``n_days`` from its start date. Without a start date it
     gets the most recent period that is complete. A draft becomes ``running``.
+
+    ``send`` gets the assignments and the events instead, if they take another way into the
+    warehouse, such as Kafka. What is known about the users from before is stored here.
     """
     with db.read_conn() as con:
         row = con.execute(
@@ -102,8 +108,9 @@ def load(
         else:
             _refuse_if_loaded(con, experiment_id)   # again: simulating took a while
         insert(con, "user_covariates", covariates)
-        insert(con, "assignments", assignments)
-        insert(con, "events", events)
+        if send is None:
+            insert(con, "assignments", assignments)
+            insert(con, "events", events)
         con.execute(
             "update raw.experiments set start_date = ?, end_date = ?, "
             "status = case status when 'draft' then 'running' else status end "
@@ -111,6 +118,8 @@ def load(
             [start, end, experiment_id],
         )
         record_version(con, experiment_id)
+    if send is not None:
+        send(assignments, events)
     return LoadedData(
         experiment_id=experiment_id, scenario=scenarios.get(scenario),
         n_users=n_users, n_events=len(events), start_date=start, end_date=end,

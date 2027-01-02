@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 
 import analysis
 from api.schemas import LateArrivalsOut, LateDayOut, LateGroupOut, SRMOut
-from db import WarehouseUnavailable, marts_exist, read_conn
+from db import WarehouseUnavailable, last_build, marts_exist, read_conn
 from stats_engine import srm
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -13,12 +13,13 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get("")
 def health():
-    """Liveness + whether the warehouse is queryable."""
+    """Liveness, whether the warehouse is queryable, and how old its results are."""
     try:
         ready = marts_exist()
+        built_at = last_build() if ready else None
     except WarehouseUnavailable:
-        ready = False
-    return {"status": "ok", "warehouse_ready": ready}
+        ready, built_at = False, None
+    return {"status": "ok", "warehouse_ready": ready, "built_at": built_at}
 
 
 @router.get("/srm/{experiment_id}", response_model=SRMOut)

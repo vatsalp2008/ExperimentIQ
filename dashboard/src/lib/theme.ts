@@ -65,6 +65,12 @@ export const SMALLEST_P = 1e-6;
 export const formatTinyP = (p: number) =>
   p <= SMALLEST_P ? "< 0.000001" : p.toLocaleString("en-US", { maximumSignificantDigits: 2 });
 
+// A moment, by the reader's own clock: Jan 1, 9:29:00 PM.
+export const formatTime = (time: string) =>
+  new Date(time).toLocaleString("en-US", {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+  });
+
 // A limit or target in a chart, as opposed to data.
 export const referenceLine = {
   stroke: COLORS.textSecondary, strokeWidth: 1.5, strokeDasharray: "6 4",

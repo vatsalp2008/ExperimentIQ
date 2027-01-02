@@ -10,7 +10,7 @@ from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse
 
 from api.routers import analytics, experiments, health, registry, results
-from api.ws import live_metrics
+from api.ws import live_metrics, updates
 from db import OUTDATED, WarehouseUnavailable
 
 # The React dashboard (Phase 4) runs on a different origin in dev. Vite may pick
@@ -32,8 +32,8 @@ def _refuse_other_websites(connection: HTTPConnection) -> None:
 app = FastAPI(
     title="ExperimentIQ API",
     version="0.2.0",
-    description="Experiment CRUD, statistical results, pipeline health, and a "
-    "live-metrics WebSocket. Backed by the DuckDB warehouse.",
+    description="Experiment CRUD, statistical results, pipeline health, and "
+    "WebSockets for new results. Backed by the DuckDB warehouse.",
     dependencies=[Depends(_refuse_other_websites)],
 )
 app.add_middleware(
@@ -50,6 +50,7 @@ app.include_router(health.router)
 app.include_router(analytics.router)
 app.include_router(registry.router)
 app.include_router(live_metrics.router)
+app.include_router(updates.router)
 
 
 @app.exception_handler(WarehouseUnavailable)

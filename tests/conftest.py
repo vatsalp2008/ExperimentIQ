@@ -16,6 +16,7 @@ _TEST_DATABASE = f"test_{uuid.uuid4().hex[:12]}"
 os.environ["EXPERIMENTIQ_POSTGRES_URL"] = _POSTGRES + _TEST_DATABASE
 os.environ["EXPERIMENTIQ_REDIS_URL"] = "redis://127.0.0.1:6380/15"
 os.environ["EXPERIMENTIQ_MLFLOW_URL"] = ""          # off, except for the tests about it
+os.environ["EXPERIMENTIQ_KAFKA_BOOTSTRAP"] = ""     # the same
 
 import duckdb  # noqa: E402
 import numpy as np  # noqa: E402
@@ -48,11 +49,27 @@ def _require(name: str, reachable: bool) -> None:
     pytest.skip(message)
 
 
-@pytest.fixture(scope="session")
-def kafka():
-    from simulator import kafka_io
+@pytest.fixture
+def kafka(monkeypatch):
+    """Kafka switched on, with topics that are deleted after the test."""
+    from confluent_kafka.admin import AdminClient
 
-    _require("Kafka", kafka_io.broker_reachable(timeout=3))
+    import kafka_io
+    import kafka_load
+
+    monkeypatch.setattr(kafka_io, "KAFKA_BOOTSTRAP", "127.0.0.1:9092")
+    _require("Kafka", kafka_io.is_up())
+    name = f"test-{uuid.uuid4().hex[:12]}"
+    topics = [f"{name}-events", f"{name}-assignments"]
+    monkeypatch.setattr(kafka_io, "EVENTS", topics[0])
+    monkeypatch.setattr(kafka_io, "ASSIGNMENTS", topics[1])
+    monkeypatch.setattr(kafka_load, "_READER", name)
+    kafka_io.create_topics()
+    yield
+    admin = AdminClient({"bootstrap.servers": "127.0.0.1:9092"})
+    for deleted in (admin.delete_topics(topics), admin.delete_consumer_groups([name])):
+        for answer in deleted.values():
+            answer.exception()          # wait for it. There is no reader if nothing was read.
 
 
 @pytest.fixture

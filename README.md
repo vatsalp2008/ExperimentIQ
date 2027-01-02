@@ -20,7 +20,7 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 ## Architecture
 
 ```
-[Event Simulator] ── pluggable EventSink ──► [DuckDB raw layer]
+[Event Simulator] ──── generate-data ───────► [DuckDB raw layer]
   100k-scale users, funnel, treatment lift,   ▲    raw.events / assignments /
   novelty decay, seasonality, bots, late      │     experiments / user_covariates
   arrivals                                    │           │
@@ -28,7 +28,10 @@ metrics, novelty detection, and causal inference (DiD + PSM).
 [Your own events] ──── import-data ───────────┤           │
   CSV, Parquet or JSON                        │           │
                                               │           │
-[Assignment service] ── sync-assignments ─────┘           │
+[Kafka] ── kafka-consume ─────────────────────┘           │
+  ▲   events of an app or the simulator                   │
+  │                                                       │
+[Assignment service]                                      │
   log in Postgres, settings cached in Redis               ▼
                                               [dbt transformation layer]
                                               staging → intermediate → marts
@@ -42,11 +45,10 @@ metrics, novelty detection, and causal inference (DiD + PSM).
                                               causal (DiD, PSM)
 ```
 
-The event transport is an `EventSink` interface; the default `DuckDBSink` loads
-straight into DuckDB (zero infra), and `KafkaSink` streams the same events through
-a Kafka topic instead. The simulator assigns its own users; the
-[assignment service](#assignment-service) does it for an app, and its log is copied
-into the same raw table.
+Simulated and imported events go straight into DuckDB, which needs no other service. Live
+ones come [through Kafka](#kafka-streaming). The simulator assigns its own users; the
+[assignment service](#assignment-service) does it for an app. Everything ends up in the same
+raw tables.
 
 ---
 
@@ -240,6 +242,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
 | GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | The variant a user has, or whether they could take part and what they would get. It only looks; the [assignment service](#assignment-service) assigns |
+| WS | `/ws/updates` | Says when the results were calculated: right away, and again after every build |
 | WS | `/ws/experiments/{id}/live` | Replays the primary metric's effect and its interval, day by day |
 
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
@@ -265,12 +268,15 @@ Panels: **Builder** (create experiments with their metrics, guardrails and targe
 rules, import or generate their data, lifecycle actions, power calculator, user lookup),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, when the experiment could have been stopped, a
-power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
+power meter, a frequentist-vs-Bayesian comparison, a replay day by day), **Diagnostics** (SRM,
 novelty-decay curve, assignment balance over time, late-arriving events), **Causal** (DiD with both groups
 before and after a launch and a parallel-trends chart, PSM with a covariate-balance
 chart, and Synthetic Control with a treated-vs-synthetic trajectory), **Interference** (cluster-randomization design effect + spillover
 scatter), and **SQL Explorer** (read-only queries against DuckDB with ready-made ones to
 start from, the query plan, and raw events timed against the mart).
+
+An open page shows new results by itself, whoever had them calculated: the page, the command
+line, or the loader for [live events](#kafka-streaming).
 
 ## Assignment service
 
@@ -279,7 +285,7 @@ Decides which group of an experiment a user is in, and remembers it.
 ```bash
 make up                # start the services, among them Postgres and Redis
 make assignments       # http://localhost:8001/docs
-make sync-assignments  # copy the assignments into the warehouse
+make sync-assignments  # copy the assignments into the warehouse, if you don't use Kafka
 ```
 
 An app asks before it shows the user anything:
@@ -336,24 +342,38 @@ Without MLflow nothing is recorded and everything else works the same
 
 ## Kafka streaming
 
-The event transport is pluggable: the default `DuckDBSink` writes straight to the
-warehouse, and `KafkaSink` publishes the event stream to a Kafka topic instead.
-A single-broker **KRaft** Kafka runs via Docker Compose (no ZooKeeper).
+Events and assignments can also arrive as a stream. Then the results keep up with it, and so
+does every open dashboard.
 
 ```bash
-make up                # start the services and wait for them (Kafka: localhost:9092)
-make kafka-roundtrip   # seed dims → produce events → consume → DuckDB (one shot)
-# or, the "real" two-terminal streaming flow:
-make kafka-seed        # dimension tables → DuckDB
-make kafka-consume     # terminal A: drain the topic into DuckDB
-make kafka-produce     # terminal B: stream events to the topic
-make down              # stop the services
+make up                # start the services, among them Kafka (a single broker, without ZooKeeper)
+make kafka-consume     # every 10 seconds: load what has arrived and rebuild the models
 ```
 
-The streamed data flows through the *same* dbt models and statistical engine, so
-`make dbt-build && make run-experiment` produces an identical readout to the
-direct path. A test sends simulated events through a real broker and checks that
-every column comes back unchanged.
+The [assignment service](#assignment-service) sends every new assignment by itself. An app
+sends its events to the topic `raw-events`, as JSON. The first four fields are needed. The
+others are called like the columns of `raw.events` in [schema.sql](warehouse/schema.sql).
+
+```json
+{"event_id": "5f0c2a", "user_id": "alice", "event_type": "purchase", "ts": "2026-06-10T10:00:00Z", "revenue": 25}
+```
+
+Without an app, the simulator can do that for an experiment you have created:
+
+```bash
+python cli.py kafka-produce exp_checkout_v2 --rate 10000      # messages per second
+```
+
+**No event gets lost.** A message counts as read only once the warehouse has stored it, and
+what arrives twice counts once. In a trial with 6,000 users, the loader was killed twice, the
+assignment service once, and Kafka was restarted. The results were still exactly what the app
+had counted. While Kafka is away, the service keeps assigning and sends everything later. Kafka
+itself keeps messages for a week, so the loader has to run at least that often.
+
+**It is fast enough for the 10,000 to 100,000 events per second of the spec.** On a 12-core
+laptop, 620,000 messages per second can be sent and 200,000 stored. With 10,000 per second
+and a build every 5 seconds, loading and building took about 3 of them
+([ADR-020](docs/ADR-020-kafka.md)).
 
 ## Quick start
 
@@ -390,7 +410,7 @@ make dbt-docs         # lineage graph
 
 ```
 experimentiq/
-├── simulator/            # user profiles, funnel simulator, scenarios, pluggable sink, kafka_io
+├── simulator/            # user profiles, funnel simulator, scenarios
 ├── docker-compose.yml    # the optional services: Kafka, Postgres, Redis, MLflow
 ├── assignment_service/   # who is in which group: targeting rules, hashing, log in Postgres, cache in Redis
 ├── warehouse/
@@ -410,6 +430,8 @@ experimentiq/
 ├── event_import.py       # real events for experiments you create
 ├── table_files.py        # reads CSV, Parquet and JSON files
 ├── experiment_data.py    # simulated data for experiments you create
+├── kafka_io.py           # the topics in Kafka, and sending to them
+├── kafka_load.py         # from Kafka into the warehouse, and results that stay up to date
 ├── db.py                 # every DuckDB connection: many readers or one writer
 ├── dbt_build.py          # runs dbt, and decides whether adding new data is enough
 ├── scale_benchmark.py    # builds and queries with ten million events
@@ -442,6 +464,7 @@ experimentiq/
 17. [Targeting rules decide who takes part, before anybody gets a group](docs/ADR-017-targeting-rules.md)
 18. [Imported events are checked first, then it is all or nothing](docs/ADR-018-import.md)
 19. [A build adds what is new, and starts over when that is not enough](docs/ADR-019-incremental-builds.md)
+20. [A message counts as read only once it is stored](docs/ADR-020-kafka.md)
 
 ---
 
