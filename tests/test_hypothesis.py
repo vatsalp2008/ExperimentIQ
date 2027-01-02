@@ -132,6 +132,7 @@ def test_quantile_test_agrees_with_a_bootstrap_over_users(quantile):
 @pytest.mark.parametrize("values, users, why", [
     ([], [], "no values"),
     ([800.0, 900.0, 1000.0], [0, 0, 0], "one user"),
+    ([800.0, 900.0, 1000.0, 1100.0], [4, 4, 4, 4], "one user"),     # the others have none
     ([800.0, 900.0, 1000.0], [0, 1, 2], "too few values"),        # the p95 would be a guess
 ])
 def test_quantile_test_refuses_too_few_values(values, users, why):

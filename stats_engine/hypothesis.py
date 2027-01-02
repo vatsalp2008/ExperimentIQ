@@ -182,7 +182,8 @@ def quantile_test(
     """Compare a quantile of all values (0.95: the p95) between the arms.
 
     Each arm is ``(values, users)``: what was measured, and whom each value is from,
-    as numbers starting at 0. Raises ``ValueError`` if there are too few values.
+    as numbers starting at 0. Users without a value are not counted. Raises
+    ``ValueError`` if there are too few values.
     """
     c, t = linearize_quantile(*control, quantile), linearize_quantile(*treatment, quantile)
     std_err = np.sqrt(c.var(ddof=1) / len(c) + t.var(ddof=1) / len(t))
@@ -192,9 +193,10 @@ def quantile_test(
 def linearize_quantile(values: np.ndarray, users: np.ndarray, quantile: float) -> np.ndarray:
     """One arm's quantile as per-user values, for methods written for means.
 
-    They average to the quantile, and the standard error of that average is the
-    quantile's, so a z-test on them is :func:`quantile_test`. The standard error comes
-    from Deng, Knoblich & Lu (2018), section 4.2:
+    There is one for each user with a value. They average to the quantile, and the
+    standard error of that average is the quantile's, so a z-test on them is
+    :func:`quantile_test`. The standard error comes from Deng, Knoblich & Lu (2018),
+    section 4.2:
 
     1. The share of values up to the quantile is a ratio metric: a user's values up to
        it, over all of that user's values. So the delta method gives its standard error
@@ -206,7 +208,10 @@ def linearize_quantile(values: np.ndarray, users: np.ndarray, quantile: float) -
     if len(values) == 0:
         raise ValueError("no values")
     estimate = np.quantile(values, quantile)
-    share = linearize_ratio(np.bincount(users, weights=values <= estimate), np.bincount(users))
+    per_user = np.bincount(users)
+    up_to_estimate = np.bincount(users, weights=values <= estimate)
+    counted = per_user > 0
+    share = linearize_ratio(up_to_estimate[counted], per_user[counted])
     if len(share) < 2:
         raise ValueError("the values of one user say nothing about others")
     s = share.std(ddof=1) / np.sqrt(len(share))

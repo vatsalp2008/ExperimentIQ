@@ -22,7 +22,7 @@ fail. Neither fitted the catalog.
   Deng, Knoblich & Lu (2018), section 4.2. The share of page loads below a given time is
   a ratio metric, so the delta method (ADR-003) gives its standard error and allows for
   one user's page loads resembling each other. That error is then translated from a
-  share into milliseconds.
+  share into milliseconds. Only users with a page load count.
 - **The marts keep every load time,** as one list per user and day. Percentiles of days
   can't be added up to the percentile of a month.
 - **A metric without data is left out and named.** If it is a guardrail, the verdict is

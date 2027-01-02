@@ -116,6 +116,20 @@ def test_a_metric_without_data_is_left_out_unless_it_decides(arms):
             metrics.evaluate(*empty, primary=name)
 
 
+def test_the_order_of_the_rows_changes_nothing(arms):
+    """Regression: the database returns them in any order, and a user without a page load
+    only counted if somebody with one came later."""
+    def p_values(load_times_first):
+        rows = [
+            arm.assign(load_times=[ms if i % 10 else [] for i, ms in enumerate(arm.load_times)])
+            .sort_values("load_times", key=lambda lists: lists.map(len), ascending=not load_times_first)
+            for arm in arms
+        ]
+        return {r.metric.name: r.test.p_value for r in metrics.evaluate(*rows, primary="ctr")}
+
+    assert p_values(load_times_first=True) == pytest.approx(p_values(load_times_first=False), rel=1e-9)
+
+
 def test_values_are_shown_with_their_unit():
     p95, revenue = metrics.get("load_time_p95"), metrics.get("revenue")
     assert (p95.show(1234.5), p95.show(16.6, "+"), p95.show(-36.2)) == ("1234 ms", "+17 ms", "-36 ms")
