@@ -5,11 +5,17 @@ import { CHANGES, COLORS, fixed, formatP, signed, ticksFor } from "../lib/theme"
 
 const GROUPS: { role: MetricRole; title: string; note: string }[] = [
   { role: "primary", title: "Primary metric", note: "decides the verdict" },
-  { role: "guardrail", title: "Guardrails", note: "must not drop; p-values Bonferroni-corrected" },
+  { role: "guardrail", title: "Guardrails", note: "must not get worse; p-values Bonferroni-corrected" },
   { role: "secondary", title: "Other metrics", note: "for information; p-values Benjamini-Hochberg-corrected" },
 ];
 
 interface Scale { ticks: number[]; pos: (v: number) => string }
+
+const METHODS: Record<string, string> = {
+  welch_t_test: "mean, CUPED-adjusted",
+  delta_method_ratio: "ratio, delta method",
+  quantile_test: "percentile of all page loads",
+};
 
 const INSET = 8;   // % of the plot kept free at each end, so end labels have room
 
@@ -49,11 +55,15 @@ const cell = "py-2 pr-4 text-right text-sm tabular";
 const sub = "text-xs";
 const muted = { color: "var(--text-muted)" };
 
-function Difference({ test }: { test: TestResult }) {
+const withUnit = (text: string, { unit }: MetricResult) => (unit ? `${text} ${unit}` : text);
+
+function Difference({ metric, test }: { metric: MetricResult; test: TestResult }) {
   return (
     <>
-      <div>{signed(test.estimate, 4)}</div>
-      <div className={sub} style={muted}>[{fixed(test.ci_lower, 4)}, {fixed(test.ci_upper, 4)}]</div>
+      <div>{withUnit(signed(test.estimate, metric.decimals), metric)}</div>
+      <div className={sub} style={muted}>
+        {fixed(test.ci_lower, metric.decimals)} to {fixed(test.ci_upper, metric.decimals)}
+      </div>
     </>
   );
 }
@@ -104,11 +114,12 @@ export function MetricsTable({ metrics, compareRaw }: { metrics: MetricResult[];
                     <tr style={{ color: "var(--text-primary)" }}>
                       <td className="py-2 pr-4 text-sm">
                         <div className="font-medium">{m.label}</div>
-                        <div className={sub} style={muted}>{m.cuped ? "mean, CUPED-adjusted" : "ratio, delta method"}</div>
+                        <div className={sub} style={muted}>{METHODS[m.test.method]}</div>
+                        {m.lower_is_better && <div className={sub} style={muted}>lower is better</div>}
                       </td>
-                      <td className={cell}>{m.baseline.toFixed(4)}</td>
-                      <td className={cell}>{m.treated.toFixed(4)}</td>
-                      <td className={cell}><Difference test={m.test} /></td>
+                      <td className={cell}>{withUnit(fixed(m.baseline, m.decimals), m)}</td>
+                      <td className={cell}>{withUnit(fixed(m.treated, m.decimals), m)}</td>
+                      <td className={cell}><Difference metric={m} test={m.test} /></td>
                       <td className={`${cell} font-medium`}>
                         {m.relative_change === null ? "—" : `${signed(m.relative_change * 100, 1)}%`}
                       </td>
@@ -131,7 +142,7 @@ export function MetricsTable({ metrics, compareRaw }: { metrics: MetricResult[];
                       <tr style={{ color: "var(--text-secondary)" }}>
                         <td className="py-1 pl-3 pr-4 text-xs">without CUPED</td>
                         <td /><td />
-                        <td className={cell}><Difference test={m.unadjusted} /></td>
+                        <td className={cell}><Difference metric={m} test={m.unadjusted} /></td>
                         <td className={cell}>{m.baseline === 0 ? "—" : `${signed((m.unadjusted.estimate / m.baseline) * 100, 1)}%`}</td>
                         <td className="relative p-0">
                           {m.baseline !== 0 && (

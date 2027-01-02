@@ -22,10 +22,11 @@ check behind it. The first check that settles the question wins:
 |---|---|---|
 | 1 | Traffic split is wrong (SRM, ADR-007) | `invalid` |
 | 2 | Primary metric or a guardrail is significantly worse | `do_not_ship` |
-| 3 | Too few users for the minimum effect | `keep_running` |
-| 4 | No significant gain in the primary metric | `do_not_ship` |
-| 5 | The gain is still fading (novelty) | `keep_running` |
-| 6 | None of the above | `ship` |
+| 3 | There is no data for a guardrail | `keep_running` |
+| 4 | Too few users for the minimum effect | `keep_running` |
+| 5 | No significant gain in the primary metric | `do_not_ship` |
+| 6 | The gain is still fading (novelty) | `keep_running` |
+| 7 | None of the above | `ship` |
 
 Which metrics play which part is the experiment's own choice: one **primary**
 metric and any number of **guardrails**, picked from the catalog in
@@ -42,6 +43,8 @@ metric and any number of **guardrails**, picked from the catalog in
   only read, not acted on.
 - **Harm comes before sample size.** Waiting for more data is the wrong response
   to a change that is already hurting users.
+- **A guardrail that nobody measured has not held.** Shipping anyway would mean that
+  forgetting to record load times is a way to pass the load time check.
 - **"Enough users" refers to a planned effect.** Each experiment has a
   `min_effect`, the smallest relative change worth detecting (10% by default).
   Power is computed for that, from the standard error of the estimate. Computing
@@ -58,13 +61,13 @@ metric and any number of **guardrails**, picked from the catalog in
   fade, the check finds it about 14% of the time at 20,000 users and 84% at
   600,000. Below that, `possible` is the honest answer.
 - The p-value in the verdict is a fixed-horizon one, which is only valid once the
-  planned size is reached. Rule 3 enforces that. For earlier looks, use the
+  planned size is reached. Rule 4 enforces that. For earlier looks, use the
   sequential boundaries (ADR-004).
-- "No significant drop" in a guardrail is not proof that it held. A small
+- "Not significantly worse" is not proof that a guardrail held. A small
   experiment can miss real damage, and the correction makes that a little more
   likely.
-- Every metric in the catalog is better when higher. A metric where lower is
-  better (refund rate, latency) has to carry its direction before it can be added.
+- "Gain" and "worse" follow each metric's own direction. For load times and errors,
+  lower is better (ADR-016).
 - The demo experiment now reads `keep_running` because it is too small, not
   because novelty was "detected". On its own primary metric, purchase rate, it has
   76% power and is about 1,000 users per group short.

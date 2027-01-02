@@ -25,9 +25,12 @@ EXPERIMENTS = {
     "winner": ("winner", "purchase_rate", ["ctr"], 0.5, []),
     "winner_30_70": ("winner", "conversion_rate", ["revenue"], 0.3, []),
     "no_effect": ("no_effect", "revenue", ["ctr"], 0.5, ["primary"]),
-    "harmful": ("harmful", "revenue", ["ctr"], 0.5, ["primary", "guardrails"]),
+    "harmful": ("harmful", "revenue", ["ctr", "error_rate"], 0.5, ["primary", "guardrails"]),
     "fading": ("fading", "ctr", ["revenue"], 0.5, ["novelty"]),
     "breach": ("guardrail_breach", "purchase_rate", ["conversion_rate", "ctr"], 0.5, ["guardrails"]),
+    # With metrics where lower is better.
+    "faster": ("winner", "load_time_p95", ["error_rate", "session_duration"], 0.5, []),
+    "slow_page": ("guardrail_breach", "purchase_rate", ["load_time_p95"], 0.5, ["guardrails"]),
 }
 
 
@@ -91,8 +94,9 @@ def test_a_breach_is_possible_for_every_metric_in_the_catalog():
     for primary in metrics.CATALOG:
         others = [name for name in metrics.CATALOG if name != primary]
         effect = scenarios.effect_for("guardrail_breach", primary, others)
-        changes = [effect.clicks, effect.purchases, effect.order_value, effect.pageviews]
-        assert max(changes) > 0 > min(changes)
+        gains = [effect.clicks, effect.purchases, effect.order_value, effect.pageviews,
+                 effect.session_time, -effect.load_time, -effect.errors]
+        assert max(gains) > 0 > min(gains) and gains.count(0) == 5
 
 
 def test_the_demo_data_is_what_the_readme_was_measured_on():
@@ -104,6 +108,19 @@ def test_the_demo_data_is_what_the_readme_was_measured_on():
     assert len(events) == 228_368
     assert (events.event_type == "click").sum() == 13_464
     assert events.revenue.sum() == pytest.approx(292_375.97, abs=0.01)
+    assert events.is_error.sum() == 3_082
+    assert events.load_time_ms.sum() == pytest.approx(239_905_718.4, abs=0.1)
+    assert events.load_time_ms.notna().sum() == (events.is_error == False).sum()  # noqa: E712
+
+
+def test_traffic_is_busy_in_the_evening_and_no_session_passes_midnight():
+    cfg = SimConfig(n_users=2_000, n_days=7)
+    users = generate_users(cfg.n_users)
+    events = generate_events(users, build_assignments(users, cfg), cfg)
+    session = events.groupby("session_id").ts.agg(["min", "max"])
+    per_hour = session["min"].dt.hour.value_counts()
+    assert per_hour[20] > 5 * per_hour[3]
+    assert (session["min"].dt.date == session["max"].dt.date).all()
 
 
 # --- Through the API, next to the demo experiment ----------------------------

@@ -1,29 +1,22 @@
 -- CORE MODEL. One row per user per experiment. Everything statistical runs on
 -- top of this. SQL-native metric computation -- no Python needed to get here.
 
-with post_assignment_events as (
+with user_metrics as (
     select
         user_id,
         experiment_id,
         variant,
-        session_id,
-        event_type,
-        revenue
-    from {{ ref('int_experiment_users') }}
-),
-
-user_metrics as (
-    select
-        user_id,
-        experiment_id,
-        variant,
-        count(distinct session_id)                                       as sessions,
-        count(*) filter (where event_type = 'purchase')                  as purchases,
-        coalesce(sum(revenue) filter (where event_type = 'purchase'), 0) as revenue,
-        max(case when event_type = 'purchase' then 1 else 0 end)         as converted,
-        count(*) filter (where event_type = 'click')                     as clicks,
-        count(*) filter (where event_type = 'pageview')                  as pageviews
-    from post_assignment_events
+        sum(sessions)::bigint                            as sessions,
+        sum(session_seconds)                             as session_seconds,
+        sum(pageviews)::bigint                           as pageviews,
+        sum(checked_pageviews)::bigint                   as checked_pageviews,
+        sum(page_errors)::bigint                         as page_errors,
+        {{ merged_lists('load_times') }}                 as load_times,
+        sum(clicks)::bigint                              as clicks,
+        sum(purchases)::bigint                           as purchases,
+        sum(revenue)                                     as revenue,
+        max(case when purchases > 0 then 1 else 0 end)   as converted
+    from {{ ref('int_user_daily') }}
     group by user_id, experiment_id, variant
 )
 

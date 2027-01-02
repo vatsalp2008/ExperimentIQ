@@ -1,6 +1,6 @@
 """Core hypothesis tests.
 
-Three tests, each with a specific correct use:
+Four tests, each with a specific correct use:
 
 * **Welch's t-test** -- difference in means with UNequal variance assumed. Real
   experiment arms rarely have equal variance, and Welch's costs almost no power
@@ -11,6 +11,9 @@ Three tests, each with a specific correct use:
   clicks/pageviews). Running a t-test on per-user ratios uses the WRONG standard
   error because the ratio's variance depends on the covariance of numerator and
   denominator; the delta method is the correct approach (see ADR-003).
+* **Quantile test** -- for percentiles of something users do many times (the p95 of
+  all page loads). One user's page loads resemble each other, so counting each as
+  independent evidence gives false alarms; this test doesn't (see ADR-016).
 
 All tests report ``treatment - control`` so a positive estimate means treatment
 is higher.
@@ -128,23 +131,27 @@ def delta_method_ratio(
     r_c, var_c = ratio_and_var(control_num, control_denom)
     r_t, var_t = ratio_and_var(treatment_num, treatment_denom)
 
-    diff = r_t - r_c
-    se = np.sqrt(var_c + var_t)
-    z = diff / se if se > 0 else 0.0
+    return _z_test("delta_method_ratio", r_c, r_t, np.sqrt(var_c + var_t), alpha)
+
+
+def _z_test(method: str, control: float, treatment: float, std_err: float, alpha: float) -> TestResult:
+    """The difference between two estimates that are normally distributed."""
+    diff = treatment - control
+    z = diff / std_err if std_err > 0 else 0.0
     p = 2 * (1 - stats.norm.cdf(abs(z)))
     z_crit = stats.norm.ppf(1 - alpha / 2)
 
     return TestResult(
-        method="delta_method_ratio",
+        method=method,
         statistic=float(z),
         p_value=float(p),
         estimate=float(diff),
-        ci_lower=float(diff - z_crit * se),
-        ci_upper=float(diff + z_crit * se),
-        effect_size=float(diff / r_c) if r_c != 0 else float("nan"),  # relative lift
+        ci_lower=float(diff - z_crit * std_err),
+        ci_upper=float(diff + z_crit * std_err),
+        effect_size=float(diff / control) if control != 0 else float("nan"),  # relative lift
         significant=bool(p < alpha),
         alpha=alpha,
-        std_err=float(se),
+        std_err=float(std_err),
     )
 
 
@@ -164,3 +171,49 @@ def linearize_ratio(num: np.ndarray, denom: np.ndarray) -> np.ndarray:
         raise ValueError("mean of denominator is 0; ratio undefined")
     r = num.mean() / mu_d
     return r + (num - r * denom) / mu_d
+
+
+def quantile_test(
+    control: tuple[np.ndarray, np.ndarray],
+    treatment: tuple[np.ndarray, np.ndarray],
+    quantile: float,
+    alpha: float = 0.05,
+) -> TestResult:
+    """Compare a quantile of all values (0.95: the p95) between the arms.
+
+    Each arm is ``(values, users)``: what was measured, and whom each value is from,
+    as numbers starting at 0. Raises ``ValueError`` if there are too few values.
+    """
+    c, t = linearize_quantile(*control, quantile), linearize_quantile(*treatment, quantile)
+    std_err = np.sqrt(c.var(ddof=1) / len(c) + t.var(ddof=1) / len(t))
+    return _z_test("quantile_test", c.mean(), t.mean(), std_err, alpha)
+
+
+def linearize_quantile(values: np.ndarray, users: np.ndarray, quantile: float) -> np.ndarray:
+    """One arm's quantile as per-user values, for methods written for means.
+
+    They average to the quantile, and the standard error of that average is the
+    quantile's, so a z-test on them is :func:`quantile_test`. The standard error comes
+    from Deng, Knoblich & Lu (2018), section 4.2:
+
+    1. The share of values up to the quantile is a ratio metric: a user's values up to
+       it, over all of that user's values. So the delta method gives its standard error
+       ``s``, and allows for one user's values resembling each other.
+    2. The values at the quantiles ``quantile - z*s`` and ``quantile + z*s`` enclose the
+       true quantile 95% of the time. Half that width, over ``z``, is the standard error.
+    """
+    values = np.asarray(values, dtype=float)
+    if len(values) == 0:
+        raise ValueError("no values")
+    estimate = np.quantile(values, quantile)
+    share = linearize_ratio(np.bincount(users, weights=values <= estimate), np.bincount(users))
+    if len(share) < 2:
+        raise ValueError("the values of one user say nothing about others")
+    s = share.std(ddof=1) / np.sqrt(len(share))
+    z = stats.norm.ppf(0.975)
+    if not (s > 0 and z * s < min(quantile, 1 - quantile)):
+        raise ValueError("too few values for this quantile")
+    lower, upper = np.quantile(values, [quantile - z * s, quantile + z * s])
+    std_err = (upper - lower) / (2 * z)
+    # Somebody with more low values than expected pulls the quantile down.
+    return estimate - (share - share.mean()) * (std_err / s)

@@ -44,6 +44,37 @@ group by country, variant
 order by country, variant`,
   },
   {
+    label: "Funnel by variant",
+    sql: (id) => `-- How far users got. Each step counts once per user.
+select variant, count(*) as users,
+       round(avg(reached_click), 4) as clicked,
+       round(avg(reached_cart), 4) as added_to_cart,
+       round(avg(reached_purchase), 4) as bought
+from int_user_funnel
+where experiment_id = '${id}'
+group by variant
+order by variant`,
+  },
+  {
+    label: "Load time by device and variant",
+    sql: (id) => `select device_type, variant, count(*) as page_loads,
+       round(quantile_cont(load_time_ms, 0.5)) as median_ms,
+       round(quantile_cont(load_time_ms, 0.95)) as p95_ms
+from int_experiment_users
+where experiment_id = '${id}' and load_time_ms is not null
+group by device_type, variant
+order by device_type, variant`,
+  },
+  {
+    label: "Traffic by hour of the day",
+    sql: (id) => `select hour(event_ts) as hour, count(*) as pageviews,
+       bar(count(*), 0, max(count(*)) over (), 40) as " "
+from int_experiment_users
+where experiment_id = '${id}' and event_type = 'pageview'
+group by hour
+order by hour`,
+  },
+  {
     label: "Users with several assignments",
     sql: (id) => `-- Should find nobody: a user is assigned once per experiment.
 select user_id, count(*) as assignments, count(distinct variant) as variants

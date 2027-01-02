@@ -1,6 +1,7 @@
 """ExperimentIQ command-line interface.
 
     python cli.py seed              # simulate events -> DuckDB raw layer
+    python cli.py dbt build         # raw layer -> models, with data tests
     python cli.py run-experiment    # full statistical readout for the demo experiment
     python cli.py generate-data     # simulated data for an experiment you created
     python cli.py sql-benchmark     # naive vs. mart query timing
@@ -22,6 +23,7 @@ from typer.core import TyperGroup
 from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
 import benchmark
+import dbt_build
 import experiment_data
 import tracking
 from db import WarehouseUnavailable, read_conn
@@ -91,6 +93,19 @@ def seed(
     console.print("Next: [bold]make dbt-build[/] then [bold]make run-experiment[/]")
 
 
+DbtCommand = StrEnum("DbtCommand", ["build", "run", "test"])
+
+
+@app.command()
+def dbt(
+    command: DbtCommand = typer.Argument(
+        "build", help="run: the models. test: the data tests. build: both."
+    ),
+):
+    """Build the models from the raw layer and check the data."""
+    raise typer.Exit(dbt_build.run_dbt(command).returncode)
+
+
 _VERDICTS = {
     "ship": ("SHIP", "green"),
     "keep_running": ("KEEP RUNNING", "yellow"),
@@ -139,14 +154,14 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
     table.add_column("corrected", justify="right")
     table.add_column("Result")
     for m in res.metrics:
-        t = m.test
+        t, show = m.test, m.metric.show
         change = f" ({m.relative_change:+.1%})" if m.relative_change is not None else ""
         table.add_row(
             m.metric.label,
             m.role,
-            f"{m.baseline:.4f}",
-            f"{t.estimate:+.4f}{change}",
-            f"[{t.ci_lower:.4f}, {t.ci_upper:.4f}]",
+            show(m.baseline),
+            f"{show(t.estimate, '+')}{change}",
+            f"{show(t.ci_lower)} to {show(t.ci_upper)}",
             f"{t.p_value:.4g}",
             "" if m.role == "primary" else f"{m.adjusted_p_value:.4g}",
             _CHANGES[m.change],
@@ -154,8 +169,11 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
     console.print(table)
     console.print(
         "[dim]Corrected p-values: Bonferroni across the guardrails, Benjamini-Hochberg "
-        "across the secondary metrics. The primary metric is a single planned test.[/]\n"
+        "across the secondary metrics. The primary metric is a single planned test.[/]"
     )
+    if res.without_data:
+        console.print(f"[dim]No data for: {', '.join(m.label for m in res.without_data)}.[/]")
+    console.print()
 
     # --- CUPED note ----------------------------------------------------------
     for m in (m for m in res.metrics if m.cuped):
@@ -193,9 +211,10 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
         }[n.status]
         ratio = f"ratio {n.decay_ratio:.2f}" if n.decay_ratio is not None else "effect gone"
         p = f", p={n.p_value:.2f}" if n.p_value is not None else ""
+        show = res.primary.metric.show
         console.print(
-            f"[bold]Novelty[/]: {flag} — early effect {n.early_effect:+.4f} vs "
-            f"stabilised {n.stabilised_effect:+.4f} ({ratio}{p})."
+            f"[bold]Novelty[/]: {flag} — early effect {show(n.early_effect, '+')} vs "
+            f"stabilised {show(n.stabilised_effect, '+')} ({ratio}{p})."
         )
 
     # --- Bayesian ------------------------------------------------------------

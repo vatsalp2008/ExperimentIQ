@@ -11,6 +11,10 @@ models:
           - accepted_values:
               arguments:
                 values: ["pageview", "click", "add_to_cart", "purchase"]
+      - name: load_time_ms
+        description: "Of a page view. NULL if not measured, or if the page failed."
+      - name: is_error
+        description: "Whether a page failed to load. NULL if not recorded."
 
   - name: stg_assignments
     description: "One variant per (experiment, user)."

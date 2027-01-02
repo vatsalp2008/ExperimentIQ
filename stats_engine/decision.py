@@ -9,20 +9,22 @@ The checks run in order and the first one that settles the question wins:
 
 1. Traffic split is wrong (SRM)                     -> invalid
 2. The primary or a guardrail metric got worse      -> do_not_ship
-3. Too few users for the minimum effect             -> keep_running
-4. No significant gain in the primary metric        -> do_not_ship
-5. The gain is still fading (novelty)               -> keep_running
-6. Otherwise                                        -> ship
+3. There is no data for a guardrail                 -> keep_running
+4. Too few users for the minimum effect             -> keep_running
+5. No significant gain in the primary metric        -> do_not_ship
+6. The gain is still fading (novelty)               -> keep_running
+7. Otherwise                                        -> ship
 
 Harm is checked before sample size on purpose: waiting for more data is the wrong
-response to a change that is already hurting users.
+response to a change that is already hurting users. "Worse" follows each metric's
+direction: lower for purchases, higher for errors and load times.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-from stats_engine.metrics import MetricResult
+from stats_engine.metrics import Metric, MetricResult
 from stats_engine.novelty import NoveltyResult
 from stats_engine.power import EffectPower
 from stats_engine.srm import SRMResult
@@ -69,10 +71,11 @@ def _describe(result: MetricResult) -> str:
     return f"{result.metric.label} is {_change(result)} ({_p(result.adjusted_p_value)})"
 
 
-def _list(results: list[MetricResult], word: str) -> str:
-    """'a', 'a and b', 'a, b and c' -- metric labels inside a sentence."""
-    labels = [r.metric.label.lower() for r in results]
-    return f" {word} ".join(filter(None, [", ".join(labels[:-1]), labels[-1]]))
+def _sentence(metrics: list[Metric], rest: str) -> str:
+    """'A rest', 'A and b rest', 'A, b and c rest' -- with the metrics' labels."""
+    labels = [m.label.lower() for m in metrics]
+    names = " and ".join(filter(None, [", ".join(labels[:-1]), labels[-1]]))
+    return f"{names[0].upper()}{names[1:]} {rest}"
 
 
 def _srm_check(srm: SRMResult) -> Check:
@@ -96,16 +99,18 @@ def _primary_check(primary: MetricResult) -> Check:
     )
 
 
-def _guardrail_check(guardrails: list[MetricResult]) -> Check:
-    if not guardrails:
-        return Check("guardrails", "Guardrails", "warn", "None set for this experiment")
+def _guardrail_check(guardrails: list[MetricResult], without_data: list[Metric]) -> Check:
+    def check(status: CheckStatus, detail: str) -> Check:
+        return Check("guardrails", "Guardrails", status, detail)
+
+    if not guardrails and not without_data:
+        return check("warn", "None set for this experiment")
     worse = [g for g in guardrails if g.change == "worse"]
     if worse:
-        return Check("guardrails", "Guardrails", "fail", "; ".join(map(_describe, worse)))
-    return Check(
-        "guardrails", "Guardrails", "pass",
-        f"No significant drop in {_list(guardrails, 'or')}",
-    )
+        return check("fail", "; ".join(map(_describe, worse)))
+    if without_data:
+        return check("fail", _sentence(without_data, "can't be checked: there is no data"))
+    return check("pass", _sentence([g.metric for g in guardrails], "did not get significantly worse"))
 
 
 def _power_check(power: EffectPower | None, min_effect: float) -> Check:
@@ -138,6 +143,7 @@ def decide(
     srm: SRMResult,
     primary: MetricResult,
     guardrails: list[MetricResult],
+    guardrails_without_data: list[Metric],
     min_effect: float,
     power: EffectPower | None,
     novelty: NoveltyResult | None,
@@ -150,7 +156,7 @@ def decide(
     checks = [
         _srm_check(srm),
         _primary_check(primary),
-        _guardrail_check(guardrails),
+        _guardrail_check(guardrails, guardrails_without_data),
         _power_check(power, min_effect),
         _novelty_check(novelty),
     ]
@@ -167,12 +173,17 @@ def decide(
         )
     if primary.change == "worse":
         return verdict("do_not_ship", f"{label} got significantly worse.")
-    broken = [g for g in guardrails if g.change == "worse"]
+    broken = [g.metric for g in guardrails if g.change == "worse"]
     if broken:
         return verdict(
             "do_not_ship",
-            f"{_list(broken, 'and').capitalize()} got significantly worse, "
-            "and a guardrail must not drop.",
+            _sentence(broken, "got significantly worse, and a guardrail must not."),
+        )
+    if guardrails_without_data:
+        return verdict(
+            "keep_running",
+            "Nobody knows yet whether every guardrail held. "
+            + _sentence(guardrails_without_data, "can't be checked without data."),
         )
     if power is None or not power.is_powered:
         return verdict(
@@ -182,8 +193,8 @@ def decide(
     if primary.change == "none":
         return verdict(
             "do_not_ship",
-            f"{label} shows no significant gain, and the experiment was big "
-            f"enough to detect a {min_effect:.0%} change.",
+            f"{label} shows no significant improvement, and the experiment was "
+            f"big enough to detect a {min_effect:.0%} change.",
         )
     if novelty is not None and novelty.is_novelty_present:
         return verdict(

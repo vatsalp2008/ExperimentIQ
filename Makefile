@@ -32,14 +32,15 @@ update-packages:  ## Rewrite requirements.txt with the newest versions requireme
 seed simulate:  ## Start over: a new warehouse with only the demo experiment
 	$(PY) cli.py seed
 
+# Not dbt directly: the command first adds what an older warehouse lacks.
 dbt-run:  ## Run all dbt models
-	cd $(DBT_DIR) && $(DBT_ENV) ../../$(DBT) run
+	$(PY) cli.py dbt run
 
 dbt-test:  ## Run all dbt data-quality tests
-	cd $(DBT_DIR) && $(DBT_ENV) ../../$(DBT) test
+	$(PY) cli.py dbt test
 
 dbt-build:  ## Run models + tests together
-	cd $(DBT_DIR) && $(DBT_ENV) ../../$(DBT) build
+	$(PY) cli.py dbt build
 
 dbt-docs:  ## Generate and serve dbt docs (lineage graph)
 	cd $(DBT_DIR) && $(DBT_ENV) ../../$(DBT) docs generate

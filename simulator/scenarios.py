@@ -27,7 +27,8 @@ SCENARIOS: dict[str, Scenario] = {
     for s in (
         Scenario(
             "winner", "Winner", "Every metric improves and stays improved.", "ship",
-            Effect(clicks=0.20, purchases=0.15, order_value=0.05, pageviews=0.04),
+            Effect(clicks=0.20, purchases=0.15, order_value=0.05, pageviews=0.04,
+                   session_time=0.05, load_time=-0.05, errors=-0.20),
         ),
         Scenario(
             "no_effect", "No effect", "The change makes no difference.", "do_not_ship",
@@ -35,31 +36,43 @@ SCENARIOS: dict[str, Scenario] = {
         ),
         Scenario(
             "harmful", "Harmful", "Every metric gets worse.", "do_not_ship",
-            Effect(clicks=-0.18, purchases=-0.15, order_value=-0.05, pageviews=-0.04),
+            Effect(clicks=-0.18, purchases=-0.15, order_value=-0.05, pageviews=-0.04,
+                   session_time=-0.05, load_time=0.05, errors=0.20),
         ),
         Scenario(
             "fading", "Fading novelty",
             "A strong first week that wears off, leaving a small gain.", "keep_running",
-            Effect(clicks=0.05, purchases=0.05, pageviews=0.01, novelty=12.0),
+            Effect(clicks=0.05, purchases=0.05, pageviews=0.01, session_time=0.02,
+                   load_time=-0.01, errors=-0.05, novelty=12.0),
         ),
         Scenario(
             "guardrail_breach", "Guardrail breach",
-            "The primary metric improves while a guardrail drops.", "do_not_ship",
+            "The primary metric improves while a guardrail gets worse.", "do_not_ship",
         ),
     )
 }
 
-# The part of a user's behaviour that moves each metric, and lifts large enough to
-# show up clearly in it. Order value needs the largest: spending varies the most.
+# The part of the simulation that moves each metric, and changes large enough to show up
+# clearly in it. Order value needs the largest: spending varies the most.
 _LEVERS = {
     "purchase_rate": "purchases",
     "conversion_rate": "purchases",
     "revenue": "order_value",
     "ctr": "clicks",
     "pageviews_per_session": "pageviews",
+    "session_duration": "session_time",
+    "error_rate": "errors",
+    "load_time_p50": "load_time",
+    "load_time_p95": "load_time",
 }
-_RISE = {"purchases": 0.15, "order_value": 0.40, "clicks": 0.15, "pageviews": 0.04}
-_DROP = {"purchases": -0.15, "order_value": -0.35, "clicks": -0.18, "pageviews": -0.06}
+_BETTER = {
+    "purchases": 0.15, "order_value": 0.40, "clicks": 0.15, "pageviews": 0.04,
+    "session_time": 0.15, "errors": -0.25, "load_time": -0.10,
+}
+_WORSE = {
+    "purchases": -0.15, "order_value": -0.35, "clicks": -0.18, "pageviews": -0.06,
+    "session_time": -0.15, "errors": 0.30, "load_time": 0.10,
+}
 
 
 def get(name: str) -> Scenario:
@@ -77,15 +90,15 @@ def effect_for(name: str, primary: str, guardrails: list[str]) -> Effect:
     if scenario.effect is not None:
         return scenario.effect
 
-    # Guardrail breach: push the primary metric up and the first guardrail that can
-    # move separately down.
-    up = _LEVERS[primary]
-    down = next((_LEVERS[g] for g in guardrails if _LEVERS[g] != up), None)
-    if down is None:
-        example = next(m for m in metrics.CATALOG if _LEVERS[m] != up)
+    # Guardrail breach: improve the primary metric, and harm the first guardrail that
+    # can move separately.
+    gains = _LEVERS[primary]
+    suffers = next((_LEVERS[g] for g in guardrails if _LEVERS[g] != gains), None)
+    if suffers is None:
+        example = next(m for m in metrics.CATALOG if _LEVERS[m] != gains)
         raise ValueError(
-            f"A guardrail breach needs a guardrail that can drop while "
-            f"{metrics.get(primary).label.lower()} rises. Add one first, for example "
+            f"A guardrail breach needs a guardrail that can get worse while "
+            f"{metrics.get(primary).label.lower()} improves. Add one first, for example "
             f"{metrics.get(example).label.lower()}."
         )
-    return Effect(**{up: _RISE[up], down: _DROP[down]})
+    return Effect(**{gains: _BETTER[gains], suffers: _WORSE[suffers]})

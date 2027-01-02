@@ -12,7 +12,7 @@ import benchmark
 import query_plan
 from api.schemas import (
     BenchmarkOut, CausalOut, InterferenceOut, MetricOut, PlanOut, PowerOut, QueryResult,
-    ScenarioOut,
+    ScenarioOut, metric_out,
 )
 from db import marts_exist, read_conn
 from simulator import scenarios
@@ -28,10 +28,7 @@ _READ_ONLY = {"SELECT", "EXPLAIN", "PRAGMA"}    # SHOW, DESCRIBE, SUMMARIZE are 
 @router.get("/meta/metrics", response_model=list[MetricOut])
 def list_metrics():
     """Every metric an experiment can use as its primary metric or a guardrail."""
-    return [
-        MetricOut(name=m.name, label=m.label, description=m.description)
-        for m in metrics.CATALOG.values()
-    ]
+    return [metric_out(m) for m in metrics.CATALOG.values()]
 
 
 @router.get("/meta/scenarios", response_model=list[ScenarioOut])

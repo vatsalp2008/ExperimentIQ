@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS raw.events (
     device_type  VARCHAR,     -- 'mobile', 'desktop', 'tablet'
     country      VARCHAR,
     is_bot       BOOLEAN,     -- simulated bot traffic (filtered in staging)
-    received_at  TIMESTAMP    -- warehouse ingestion time (late-arrival detection)
+    received_at  TIMESTAMP,   -- warehouse ingestion time (late-arrival detection)
+    load_time_ms DOUBLE,      -- how long a page took to load; NULL if not measured
+    is_error     BOOLEAN      -- the page failed to load; NULL if not recorded
 );
 
 -- Experiment assignments (from the assignment logic).
@@ -74,3 +76,8 @@ CREATE TABLE IF NOT EXISTS raw.experiment_versions (
     config_hash       VARCHAR,     -- md5 of the config; unchanged config = same hash
     created_at        TIMESTAMP
 );
+
+-- What is newer than the first warehouses. Every program that writes runs this file
+-- first (see db.py), so an older warehouse gets these columns without losing its data.
+ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS load_time_ms DOUBLE;
+ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS is_error BOOLEAN;

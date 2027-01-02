@@ -1,9 +1,11 @@
 """The ship decision, end to end: known effect in, verdict out."""
+import duckdb
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 import analysis
+import db
 
 
 def _verdict(experiment_id):
@@ -79,7 +81,7 @@ def test_no_effect_at_full_size_does_not_ship(make_experiment):
     d = _verdict(make_experiment(n_users=40_000, lift=0.0))
     assert _check(d, "power").status == "pass"
     assert d.verdict == "do_not_ship"
-    assert "no significant gain" in d.reason
+    assert "no significant improvement" in d.reason
 
 
 def test_fading_effect_keeps_running(make_experiment):
@@ -120,6 +122,95 @@ def test_a_broken_guardrail_blocks_a_winning_primary(make_experiment):
 def test_novelty_follows_the_primary_metric(make_experiment):
     res = analysis.analyze_experiment(make_experiment(primary="ctr", ctr_lift=0.2))
     assert res.novelty.metric == "ctr"
+
+
+# --- Metrics where lower is better -------------------------------------------
+def test_faster_pages_ship_and_slower_ones_do_not(make_experiment):
+    """The same code, the other way round: down is the good news."""
+    faster = analysis.analyze_experiment(make_experiment(primary="load_time_p95", load_lift=-0.15))
+    assert faster.primary.test.estimate < 0
+    assert "Load time (p95) is down" in _check(faster.decision, "primary").detail
+    assert faster.decision.verdict == "ship"
+    assert faster.decision.reason == "Load time (p95) improved and every check passed."
+
+    slower = _verdict(make_experiment(primary="load_time_p95", load_lift=0.15))
+    assert slower.verdict == "do_not_ship"
+    assert slower.reason == "Load time (p95) got significantly worse."
+
+
+def test_a_slower_page_blocks_a_win_in_sales(make_experiment):
+    sells_more_loads_slower = dict(lift=0.15, load_lift=0.10)
+    d = _verdict(make_experiment(guardrails=("load_time_p95", "ctr"), **sells_more_loads_slower))
+    assert _check(d, "primary").status == "pass"
+    assert d.verdict == "do_not_ship"
+    assert d.reason.startswith("Load time (p95) got significantly worse")
+
+    d = _verdict(make_experiment(guardrails=("load_time_p95",), lift=0.15, load_lift=-0.10))
+    assert d.verdict == "ship"                     # faster is no reason to worry
+
+
+def test_an_improvement_that_fades_is_caught_when_lower_is_better(make_experiment):
+    days = np.arange(21)
+    d = _verdict(make_experiment(primary="load_time_p50", load_lift=-0.15,
+                                 daily_lift=0.05 + 0.5 * np.exp(-days / 4)))
+    assert _check(d, "novelty").status == "fail"
+    assert d.verdict == "keep_running"
+
+
+# --- Nothing to measure ------------------------------------------------------
+def test_a_guardrail_without_data_is_not_a_guardrail_that_held(make_experiment):
+    from api.main import app
+
+    unmeasured = dict(lift=0.15, pages_measured=False)
+    eid = make_experiment(guardrails=("ctr", "error_rate", "load_time_p95"), **unmeasured)
+    body = TestClient(app).get(f"/results/{eid}").json()
+    decision = body["decision"]
+    assert decision["verdict"] == "keep_running"
+    assert "Error rate and load time (p95) can't be checked" in decision["reason"]
+    assert next(c for c in decision["checks"] if c["name"] == "guardrails")["status"] == "fail"
+    assert body["without_data"] == ["Error rate", "Load time (median)", "Load time (p95)"]
+    assert not {"error_rate", "load_time_p50", "load_time_p95"} & {m["name"] for m in body["metrics"]}
+
+    # Harm that is known already comes first, and metrics nobody asked about don't count.
+    d = _verdict(make_experiment(guardrails=("error_rate", "ctr"), ctr_lift=-0.15, **unmeasured))
+    assert d.verdict == "do_not_ship" and d.reason.startswith("Click-through rate")
+    assert _verdict(make_experiment(guardrails=("ctr",), **unmeasured)).verdict == "ship"
+
+
+def _nobody_buys(variants):
+    with duckdb.connect(str(db.DUCKDB_PATH)) as con:
+        con.execute(
+            "update experiment_metrics set purchases = 0, converted = 0, revenue = 0 "
+            "where variant in (select unnest(?))", [variants],
+        )
+
+
+def test_a_primary_metric_without_data_is_explained(make_experiment):
+    from api.main import app
+
+    client = TestClient(app)
+    for primary, why in (
+        ("load_time_p95", "Load time (p95): no values"),
+        ("revenue", "Revenue per user: the same for everybody"),
+    ):
+        eid = make_experiment(primary=primary, pages_measured=False)
+        _nobody_buys(["control", "treatment"])
+        r = client.get(f"/results/{eid}")
+        assert r.status_code == 404
+        assert "primary metric has no usable data" in r.json()["detail"] and why in r.json()["detail"]
+
+
+def test_sales_from_nothing_have_no_percentage(make_experiment):
+    """Regression: a change from 0 is no finite percentage, and JSON can't hold that."""
+    from api.main import app
+
+    eid = make_experiment(primary="purchase_rate", n_users=4_000)
+    _nobody_buys(["control"])
+    r = TestClient(app).get(f"/results/{eid}")
+    assert r.status_code == 200, r.text
+    primary = r.json()["metrics"][0]
+    assert primary["baseline"] == 0 and primary["change"] == "better"
+    assert primary["test"]["effect_size"] is None and primary["relative_change"] is None
 
 
 def test_decision_reaches_the_api(make_experiment):

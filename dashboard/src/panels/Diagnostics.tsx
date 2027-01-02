@@ -6,7 +6,7 @@ import { Badge, Card, Stat } from "../components/ui";
 import { ChartTooltip, LegendChip } from "../components/charts";
 import { LateArrivalsCard } from "../components/LateArrivalsCard";
 import { NoResults } from "../components/NoResults";
-import { COLORS, axisProps, gridProps, referenceLine, valueAxis } from "../lib/theme";
+import { COLORS, axisProps, gridProps, referenceLine, rounded, valueAxis } from "../lib/theme";
 
 function SRMCard() {
   const results = useStore((s) => s.results);
@@ -33,7 +33,7 @@ function NoveltyCard() {
   const results = useStore((s) => s.results);
   if (!results?.novelty) return null;
   const n = results.novelty;
-  const metric = results.metrics.find((m) => m.name === n.metric);
+  const metric = results.metrics[0];   // the check is about the primary one
   const data = n.effect_by_week.map((effect, i) => ({ week: i + 1, effect }));
   const size = n.decay_ratio === null ? "effect gone" : `${n.decay_ratio.toFixed(2)}×`;
   const badge = {
@@ -42,7 +42,7 @@ function NoveltyCard() {
     present: { color: COLORS.critical, icon: "×", label: `novelty present (${size})` },
   }[n.status];
   return (
-    <Card title="Novelty effect" subtitle={`Effect on ${metric?.label.toLowerCase() ?? n.metric}, week by week. Does it fade?`}>
+    <Card title="Novelty effect" subtitle={`Effect on ${metric.label.toLowerCase()}${metric.unit && ` in ${metric.unit}`}, week by week. Does it fade?`}>
       <div className="mb-3 flex items-center gap-2">
         <Badge color={badge.color} icon={badge.icon}>{badge.label}</Badge>
         <span className="text-xs" style={{ color: "var(--text-muted)" }}>
@@ -61,7 +61,7 @@ function NoveltyCard() {
           <YAxis {...valueAxis([...n.effect_by_week, n.stabilised_effect])} width={52} />
           <ReferenceLine y={0} stroke={COLORS.baseline} />
           <ReferenceLine y={n.stabilised_effect} {...referenceLine}
-            label={{ value: n.stabilised_effect.toPrecision(2).replace("-", "−"), position: "right", offset: 10, fill: COLORS.textSecondary, fontSize: 11 }} />
+            label={{ value: rounded(n.stabilised_effect), position: "right", offset: 10, fill: COLORS.textSecondary, fontSize: 11 }} />
           <Tooltip content={<ChartTooltip unit="week" />} />
           <Line dataKey="effect" name="effect" stroke={COLORS.treatment} strokeWidth={2}
             dot={{ r: 4, fill: COLORS.treatment, stroke: COLORS.surface, strokeWidth: 2 }} isAnimationActive={false} />

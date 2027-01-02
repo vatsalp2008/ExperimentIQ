@@ -6,9 +6,14 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
+import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 
+import analysis
 import db
+from dbt_build import run_dbt_build
+from simulator.sink import insert
 
 
 @pytest.fixture
@@ -146,8 +151,6 @@ def test_another_program_is_waited_for_but_not_forever(small_warehouse, monkeypa
 
 def test_a_warehouse_from_an_older_version_is_explained(small_warehouse):
     """Regression: after an update, a missing column was a bare error 500."""
-    from fastapi.testclient import TestClient
-
     from api.main import app
 
     with duckdb.connect(str(small_warehouse)) as con:
@@ -160,9 +163,47 @@ def test_a_warehouse_from_an_older_version_is_explained(small_warehouse):
         assert "make dbt-build" in response.json()["detail"]
 
 
-def test_a_missing_warehouse_is_reported_and_not_created(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
+def test_models_that_lack_a_new_column_are_explained_too(warehouse_copy):
+    from api.main import app
 
+    with duckdb.connect(str(warehouse_copy)) as con:
+        con.execute("alter table experiment_metrics drop column session_seconds")
+    response = TestClient(app).get("/results/exp_001")
+    assert response.status_code == 503 and "make dbt-build" in response.json()["detail"]
+
+
+def test_writing_adds_what_an_older_warehouse_lacks(small_warehouse):
+    with duckdb.connect(str(small_warehouse)) as con:
+        con.execute("create schema raw; create table raw.events (event_id varchar, revenue double)")
+        con.execute("insert into raw.events values ('old', 5)")
+    new = pd.DataFrame({"event_id": ["new"], "load_time_ms": [800.0], "revenue": [None]})
+    with db.write_conn() as con:
+        insert(con, "events", new)
+    with db.read_conn() as con:
+        rows = con.execute("select event_id, revenue, load_time_ms from raw.events order by 1").fetchall()
+    assert rows == [("new", None, 800.0), ("old", 5.0, None)]
+
+
+def test_a_warehouse_from_before_page_loads_were_recorded_keeps_working(warehouse_copy, tmp_path):
+    """Building adds what the raw layer lacks. Old events then have no load times, which
+    the readout says, and everything else stays as it was."""
+    before = analysis.analyze_experiment()
+    with duckdb.connect(str(warehouse_copy)) as con:
+        for column in ("load_time_ms", "is_error"):
+            con.execute(f"alter table raw.events drop column {column}")
+    run_dbt_build(warehouse_copy, work_dir=tmp_path)
+
+    after = analysis.analyze_experiment()
+    unknown = ["error_rate", "load_time_p50", "load_time_p95"]
+    assert before.without_data == [] and [m.name for m in after.without_data] == unknown
+    for m in after.metrics:
+        assert m.test.p_value == pytest.approx(before.metric(m.metric.name).test.p_value)
+    [guardrails] = [c for c in after.decision.checks if c.name == "guardrails"]
+    assert "Error rate and load time (p95) can't be checked" in guardrails.detail
+    assert analysis.sequential_readout().days[-1].estimate == pytest.approx(before.primary.test.estimate)
+
+
+def test_a_missing_warehouse_is_reported_and_not_created(tmp_path, monkeypatch):
     from api.main import app
 
     path = tmp_path / "none.duckdb"

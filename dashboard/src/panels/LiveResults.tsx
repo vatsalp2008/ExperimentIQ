@@ -3,7 +3,7 @@ import {
   Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useStore } from "../lib/store";
-import type { Decision, Results } from "../lib/api";
+import type { Decision, MetricInfo, Results } from "../lib/api";
 import { Button, Card, Empty, Meter } from "../components/ui";
 import { ChartTooltip } from "../components/charts";
 import { MetricsTable } from "../components/MetricsTable";
@@ -45,12 +45,12 @@ function DecisionBanner({ decision, n }: { decision: Decision; n: string }) {
   );
 }
 
-function LiveStream({ experimentId, metric }: { experimentId: string; metric: string }) {
+function LiveStream({ experimentId, metric }: { experimentId: string; metric: MetricInfo }) {
   const { days, status, start, stop } = useLiveMetrics(experimentId);
   const data = days.map((d) => ({ day: d.day, effect: d.estimate, interval: [d.ci_lower, d.ci_upper] }));
   return (
     <Card title="Live metric stream"
-      subtitle={`Replays the experiment over a WebSocket: the change in ${metric.toLowerCase()} with its 95% interval, narrowing as data comes in`}>
+      subtitle={`Replays the experiment over a WebSocket: the change in ${metric.label.toLowerCase()}${metric.unit && ` in ${metric.unit}`} with its 95% interval, narrowing as data comes in`}>
       <div className="mb-3 flex items-center gap-2">
         <Button onClick={() => start(200)}>{status === "streaming" ? "Streaming…" : "Replay"}</Button>
         <Button onClick={stop} secondary>Stop</Button>
@@ -132,15 +132,49 @@ function PowerCard({ results }: { results: Results }) {
   );
 }
 
+// One question, asked both ways.
+function ConversionCard({ results }: { results: Results }) {
+  // The Bayesian model uses conversions without CUPED, so compare like with like.
+  const conversion = results.metrics.find((m) => m.name === "conversion_rate")?.unadjusted;
+  const b = results.bayesian;
+  if (!conversion) {
+    return <Card title="Frequentist vs Bayesian"><Empty>Nobody has bought anything yet.</Empty></Card>;
+  }
+  return (
+    <Card title="Frequentist vs Bayesian" subtitle="The same conversions per user, two ways of deciding">
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
+          <div className="mb-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+            Frequentist (Welch's t-test)
+          </div>
+          <div className="text-2xl font-semibold">p = {formatP(conversion.p_value)}</div>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            How often chance alone would show a gap this big. {conversion.significant ? "Rare enough to reject “no effect”." : "Too often to rule out “no effect”."}
+          </div>
+        </div>
+        <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
+          <div className="mb-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+            Bayesian (Beta-Binomial)
+          </div>
+          <div className="text-2xl font-semibold">{(b.prob_treatment_better * 100).toFixed(1)}%</div>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Probability that treatment converts better. Expected lift {signed(b.expected_absolute_lift, 4)}, 95% credible
+            interval [{fixed(b.ci_lower, 4)}, {fixed(b.ci_upper, 4)}].
+          </div>
+          <div className="mt-2 text-xs tabular" style={{ color: "var(--text-muted)" }}>
+            Expected loss — ship treatment {b.expected_loss_treatment.toExponential(2)} · ship control {b.expected_loss_control.toExponential(2)}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function LiveResults() {
   const results = useStore((s) => s.results);
   const [compareRaw, setCompareRaw] = useState(false);
 
   if (!results) return <NoResults />;
-
-  // The Bayesian model uses conversions without CUPED, so compare like with like.
-  const conversion = results.metrics.find((m) => m.name === "conversion_rate")!.unadjusted!;
-  const b = results.bayesian;
 
   return (
     <div className="flex flex-col gap-5">
@@ -151,6 +185,11 @@ export default function LiveResults() {
 
       <Card title="Metrics" subtitle="Treatment against control. The bars show each change in percent, on one shared scale.">
         <MetricsTable metrics={results.metrics} compareRaw={compareRaw} />
+        {results.without_data.length > 0 && (
+          <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
+            No data for: {results.without_data.join(", ")}.
+          </p>
+        )}
       </Card>
 
       <SequentialCard results={results} />
@@ -160,34 +199,9 @@ export default function LiveResults() {
         <PowerCard results={results} />
       </div>
 
-      <Card title="Frequentist vs Bayesian" subtitle="The same conversions per user, two ways of deciding">
-        <div className="grid gap-5 lg:grid-cols-2">
-          <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="mb-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
-              Frequentist (Welch's t-test)
-            </div>
-            <div className="text-2xl font-semibold">p = {formatP(conversion.p_value)}</div>
-            <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              How often chance alone would show a gap this big. {conversion.significant ? "Rare enough to reject “no effect”." : "Too often to rule out “no effect”."}
-            </div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="mb-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
-              Bayesian (Beta-Binomial)
-            </div>
-            <div className="text-2xl font-semibold">{(b.prob_treatment_better * 100).toFixed(1)}%</div>
-            <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Probability that treatment converts better. Expected lift {signed(b.expected_absolute_lift, 4)}, 95% credible
-              interval [{fixed(b.ci_lower, 4)}, {fixed(b.ci_upper, 4)}].
-            </div>
-            <div className="mt-2 text-xs tabular" style={{ color: "var(--text-muted)" }}>
-              Expected loss — ship treatment {b.expected_loss_treatment.toExponential(2)} · ship control {b.expected_loss_control.toExponential(2)}
-            </div>
-          </div>
-        </div>
-      </Card>
+      <ConversionCard results={results} />
 
-      <LiveStream key={results.experiment_id} experimentId={results.experiment_id} metric={results.metrics[0].label} />
+      <LiveStream key={results.experiment_id} experimentId={results.experiment_id} metric={results.metrics[0]} />
     </div>
   );
 }

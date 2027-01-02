@@ -18,6 +18,25 @@ models:
               arguments:
                 values: [0, 1]
 
+  - name: guardrail_metrics
+    description: "What each guardrail of an experiment shows, per variant."
+    tests:
+      - unique:
+          arguments:
+            column_name: "(experiment_id, metric, variant)"
+    columns:
+      - name: metric
+        description: "A name from the metric catalog (stats_engine/metrics.py)."
+        tests: [not_null]
+      - name: metric_value
+        description: "NULL if nothing was measured, such as load times in older events."
+
+  - name: metric_timeseries
+    description: "Every metric of the catalog, per variant and day."
+    columns:
+      - name: event_date
+        tests: [not_null]
+
   - name: experiment_summary
     columns:
       - name: n_users

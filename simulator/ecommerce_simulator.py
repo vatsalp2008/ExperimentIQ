@@ -3,12 +3,14 @@
 Generates a realistic conversion funnel (pageview -> click -> add_to_cart ->
 purchase) for a two-arm experiment, with:
 
-* a **known treatment effect** (:class:`Effect`) on clicks, purchases, order value
-  and pageviews; see scenarios.py for ready-made ones;
+* a **known treatment effect** (:class:`Effect`) on clicks, purchases, order value,
+  pageviews, time spent, load times and errors; see scenarios.py for ready-made ones;
 * a **novelty effect** -- in the demo the observed lift starts at ~2x the lasting
   lift on day 0 and decays to it by ~day 14 (so the novelty detector has something
   to find, and so naive week-1 conclusions would over-state the effect);
-* **weekend seasonality** (more active users on weekends);
+* **seasonality**: more active users on weekends, and quiet nights before busy evenings;
+* **page loads** that are slower on phones and on some people's connections, and that
+  sometimes fail;
 * **bot traffic** (~2% of user-days, filtered out in dbt staging);
 * **late-arriving events** (a small fraction land >24h after their event time,
   for the late-arrival diagnostic).
@@ -43,6 +45,14 @@ LATE_ARRIVAL_RATE = 0.03      # fraction of events that arrive >24h late
 NOVELTY_TAU_DAYS = 4.5        # decay constant; ~day14 novelty ~= 1.04
 WEEKEND_BOOST = 1.25
 
+# How many sessions start in each hour, from midnight on, compared with each other. None
+# starts after 23:00. The longest takes 50 minutes, so none goes on past midnight.
+HOURLY_TRAFFIC = [2.0, 1.2, 0.8, 0.6, 0.6, 0.9, 1.7, 2.8, 3.8, 4.6, 5.1, 5.4,
+                  5.7, 5.5, 5.2, 5.2, 5.4, 5.8, 6.3, 7.0, 7.4, 6.6, 4.6]
+
+ERROR_RATE = 0.015            # share of pages that fail to load
+TYPICAL_LOAD_MS = {"desktop": 800, "tablet": 1000, "mobile": 1150}
+
 
 @dataclass(frozen=True)
 class Effect:
@@ -51,6 +61,9 @@ class Effect:
     purchases: float = 0.0      # reaching the cart and buying move together
     order_value: float = 0.0
     pageviews: float = 0.0
+    session_time: float = 0.0
+    load_time: float = 0.0      # for these two, less is better
+    errors: float = 0.0
     # Extra lift on day 0, as a multiple of the lasting one, fading to about 5% of
     # that by day 14. Order value has none: novelty changes what people try, not
     # what things cost.
@@ -83,6 +96,12 @@ def _novelty_factor(day: int, novelty: float) -> float:
     return 1.0 + novelty * np.exp(-day / NOVELTY_TAU_DAYS)
 
 
+def _start_times(uniform: np.ndarray) -> np.ndarray:
+    """Seconds after midnight, following HOURLY_TRAFFIC, from numbers between 0 and 1."""
+    share_before = np.cumsum([0, *HOURLY_TRAFFIC]) / sum(HOURLY_TRAFFIC)
+    return np.interp(uniform, share_before, np.arange(len(share_before)) * 3600.0)
+
+
 def build_assignments(users: pd.DataFrame, cfg: SimConfig) -> pd.DataFrame:
     """Assign every user to a variant via consistent hashing."""
     variants = [
@@ -106,7 +125,7 @@ _DEMO_EXPERIMENT = {
     "name": "Checkout CTA redesign",
     "hypothesis": "A higher-contrast checkout CTA lifts purchase rate.",
     "primary_metric": "purchase_rate",
-    "guardrail_metrics": ["ctr", "revenue"],
+    "guardrail_metrics": ["ctr", "revenue", "error_rate", "load_time_p95"],
     "min_effect": DEFAULT_MIN_EFFECT,
     "status": "running",
 }
@@ -159,6 +178,9 @@ def generate_events(
 ) -> pd.DataFrame:
     """Generate the full event log across all simulated days."""
     rng = np.random.default_rng(cfg.seed)
+    # Everything about pages and time spent has random numbers of its own. Taking them
+    # from ``rng`` would have changed every other number of the demo.
+    page_rng = np.random.default_rng([cfg.seed, 1])
 
     variant_by_user = dict(zip(assignments["user_id"], assignments["variant"]))
     variant = users["user_id"].map(variant_by_user).to_numpy()
@@ -168,6 +190,12 @@ def generate_events(
     uids = users["user_id"].to_numpy()
     devices = users["device_type"].to_numpy()
     countries = users["country"].to_numpy()
+    # People differ in how fast their connection is, how often pages fail for them, and
+    # how long they stay. So one user's page loads resemble each other.
+    usual_load_ms = (users["device_type"].map(TYPICAL_LOAD_MS).to_numpy()
+                     * page_rng.lognormal(0, 0.35, len(users)))
+    usual_error_rate = ERROR_RATE * page_rng.gamma(2.0, 0.5, len(users))
+    usual_pace = page_rng.lognormal(0, 0.3, len(users))
 
     frames: list[pd.DataFrame] = []
 
@@ -223,12 +251,21 @@ def generate_events(
         n_pageviews[is_bot] += rng.poisson(8, is_bot.sum())  # bots hammer pages
 
         session_ids = np.array([f"{uids[i]}_{day}" for i in idx])
-        # Session start jittered within the day.
-        start_secs = rng.integers(0, 20 * 3600, n_active)
+        start_secs = _start_times(rng.integers(0, 20 * 3600, n_active) / (20 * 3600))
+
+        def lifted(usual: np.ndarray, lift: float) -> np.ndarray:
+            return usual[idx] * np.where(treat, 1 + lift * nf, 1.0)
+
+        # How much longer each step of the session takes than usual.
+        pace = np.clip(
+            lifted(usual_pace, cfg.effect.session_time) * page_rng.lognormal(0, 0.4, n_active),
+            0.2, 5.0,
+        )
 
         frames.append(
             _expand_events(
                 rng=rng,
+                page_rng=page_rng,
                 day_date=day_date,
                 idx=idx,
                 uids=uids,
@@ -236,6 +273,9 @@ def generate_events(
                 countries=countries,
                 session_ids=session_ids,
                 start_secs=start_secs,
+                pace=pace,
+                load_ms=lifted(usual_load_ms, cfg.effect.load_time),
+                error_rate=lifted(usual_error_rate, cfg.effect.errors),
                 n_pageviews=n_pageviews,
                 reached_click=reached_click,
                 reached_cart=reached_cart,
@@ -246,21 +286,29 @@ def generate_events(
         )
 
     events = pd.concat(frames, ignore_index=True)
+    events["is_error"] = events["is_error"].astype("boolean")      # which can be missing
     return events
 
 
 def _expand_events(
-    *, rng, day_date, idx, uids, devices, countries, session_ids, start_secs,
-    n_pageviews, reached_click, reached_cart, reached_purchase, revenue_amt, is_bot,
+    *, rng, page_rng, day_date, idx, uids, devices, countries, session_ids, start_secs,
+    pace, load_ms, error_rate, n_pageviews, reached_click, reached_cart,
+    reached_purchase, revenue_amt, is_bot,
 ) -> pd.DataFrame:
     """Turn per-session funnel outcomes into individual event rows."""
     rows: list[dict] = []
 
-    def emit(mask_or_all, event_type, step_offset_secs, revenue=None):
-        positions = np.nonzero(mask_or_all)[0] if mask_or_all is not True else range(len(idx))
-        for pos in positions:
+    def emit(mask, event_type, step_offset_secs, revenue=None):
+        """One event for every session in ``mask``, at its own pace."""
+        positions = np.nonzero(mask)[0]
+        failed = load_times = [None] * len(positions)
+        if event_type == "pageview":
+            failed = page_rng.random(len(positions)) < error_rate[positions]
+            load_times = load_ms[positions] * page_rng.lognormal(0, 0.45, len(positions))
+        for pos, has_failed, load_time in zip(positions, failed, load_times):
             i = idx[pos]
-            ts = day_date + timedelta(seconds=int(start_secs[pos]) + step_offset_secs)
+            seconds = start_secs[pos] + step_offset_secs * pace[pos]
+            ts = day_date + timedelta(milliseconds=round(1000 * seconds))
             # Late arrivals: most events land within minutes; a few land >24h late.
             if rng.random() < LATE_ARRIVAL_RATE:
                 received = ts + timedelta(hours=int(rng.integers(25, 72)))
@@ -279,10 +327,13 @@ def _expand_events(
                     "country": countries[i],
                     "is_bot": bool(is_bot[pos]),
                     "received_at": received,
+                    # A page that failed never finished loading.
+                    "load_time_ms": None if load_time is None or has_failed else round(load_time, 1),
+                    "is_error": None if has_failed is None else bool(has_failed),
                 }
             )
 
-    # Pageviews: variable count per session, staggered a few minutes apart.
+    # Pageviews: variable count per session, half a minute apart.
     for pv in range(int(n_pageviews.max())):
         has_pv = n_pageviews > pv
         emit(has_pv, "pageview", step_offset_secs=pv * 30)

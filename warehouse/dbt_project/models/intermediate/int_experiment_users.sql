@@ -16,6 +16,8 @@ select
     e.device_type,
     e.country,
     e.arrival_lag_hours,
+    e.load_time_ms,
+    e.is_error,
     a.experiment_id,
     a.variant,
     a.assigned_at,

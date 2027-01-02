@@ -1,11 +1,14 @@
 """The CLI readout runs end to end and shows what the analysis decided. If a step is
 missing, it says which one."""
+from types import SimpleNamespace
+
 import pytest
 from typer.testing import CliRunner
 
 import analysis
 import cli
 import db
+import dbt_build
 from stats_engine.metrics import CATALOG
 
 
@@ -25,6 +28,19 @@ def test_without_a_warehouse_it_says_how_to_make_one(command, tmp_path, monkeypa
     monkeypatch.setattr(db, "DUCKDB_PATH", tmp_path / "none.duckdb")
     result = CliRunner().invoke(cli.app, [command])
     assert result.exit_code == 1 and "make demo" in result.output
+
+
+def test_dbt_gets_the_command_and_its_failure_is_passed_on(monkeypatch):
+    """`make demo` has to stop here if a model or a data test fails."""
+    commands = []
+
+    def run_dbt(command):
+        commands.append(command)
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(dbt_build, "run_dbt", run_dbt)
+    assert [CliRunner().invoke(cli.app, args).exit_code for args in (["dbt"], ["dbt", "test"])] == [1, 1]
+    assert commands == ["build", "test"]
 
 
 def test_an_unexpected_error_keeps_its_traceback(monkeypatch):

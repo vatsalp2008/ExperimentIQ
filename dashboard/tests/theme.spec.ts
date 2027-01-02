@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixed, formatP, formatTinyP, signed, ticksFor, valueAxis } from "../src/lib/theme.ts";
+import { fixed, formatP, formatTinyP, rounded, signed, ticksFor, valueAxis } from "../src/lib/theme.ts";
 
 // The helpers that decide how numbers and axes look. No browser needed.
 
@@ -35,6 +35,12 @@ test("labels have no rounding noise and a real minus sign", () => {
   expect(fixed(-1.256, 2)).toBe("−1.26");
   expect(signed(0.5, 1)).toBe("+0.5");
   expect(signed(-0.5, 1)).toBe("−0.5");
+  expect(fixed(-0.3, 0)).toBe("0");
+});
+
+test("numbers of any size stay readable", () => {
+  expect(fixed(2667.2, 0)).toBe("2,667");
+  expect([0.003312, 17.34, -181.4, 2667].map((v) => rounded(v))).toEqual(["0.0033", "17", "−180", "2,700"]);
 });
 
 test("small p-values are never shown as zero", () => {

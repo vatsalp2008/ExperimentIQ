@@ -140,11 +140,12 @@ def make_experiment(tmp_path, monkeypatch):
 
     def make(
         *, n_users=20_000, split=0.5, observed_split=None, lift=0.0, ctr_lift=0.0,
-        primary="revenue", guardrails=("ctr",), days=21, daily_lift=None,
-        min_effect=0.10, seed=0,
+        load_lift=0.0, pages_measured=True, primary="revenue", guardrails=("ctr",),
+        days=21, daily_lift=None, min_effect=0.10, seed=0,
     ) -> str:
-        """``lift`` is the relative effect on purchases and revenue, ``ctr_lift``
-        the one on clicks."""
+        """``lift`` is the relative effect on purchases and revenue, ``ctr_lift`` the
+        one on clicks, ``load_lift`` the one on load times. ``daily_lift`` is an
+        improvement of every metric, day by day."""
         rng = np.random.default_rng(seed)
         share = split if observed_split is None else observed_split
         n_t = round(n_users * share)
@@ -167,13 +168,28 @@ def make_experiment(tmp_path, monkeypatch):
             "pre_exp_revenue": pre,
         })
 
+        # Page loads. They have random numbers of their own, so that adding them left
+        # the data of every other test as it was.
+        page_rng = np.random.default_rng([seed, 1])
+        checked = pageviews if pages_measured else 0 * pageviews
+        usual_ms = 900 * page_rng.lognormal(0, 0.35, n_users) * (
+            1 + load_lift * (variant == "treatment"))
+        load_ms = np.repeat(usual_ms, checked) * page_rng.lognormal(0, 0.45, checked.sum())
+        metrics = metrics.assign(
+            session_seconds=sessions * page_rng.gamma(2.0, 60.0, n_users),
+            checked_pageviews=checked,
+            page_errors=page_rng.binomial(checked, 0.015),
+            load_times=np.split(load_ms, np.cumsum(checked)[:-1]),
+        )
+
         # Daily value of every metric: a flat lift, or the caller's day-by-day one.
         per_day = np.full(days, lift) if daily_lift is None else np.asarray(daily_lift)
         dates = pd.date_range("2026-06-01", periods=days)
         series = pd.concat([
             pd.DataFrame({
                 "variant": arm, "event_date": dates,
-                **{name: 0.10 * (1 + up) + rng.normal(0, 5e-4, days) for name in CATALOG},
+                **{m.name: 0.10 * (1 + m.gain(up)) + rng.normal(0, 5e-4, days)
+                   for m in CATALOG.values()},
             })
             for arm, up in (("control", 0.0), ("treatment", per_day))
         ]).assign(experiment_id="exp_test")

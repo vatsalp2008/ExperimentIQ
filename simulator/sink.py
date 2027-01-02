@@ -13,46 +13,19 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from config import DUCKDB_PATH, ROOT
-
-SCHEMA_SQL = ROOT / "warehouse" / "schema.sql"
-
-# Column order must match warehouse/schema.sql for positional INSERT.
-_TABLE_COLUMNS = {
-    "events": [
-        "event_id", "user_id", "session_id", "event_type", "page",
-        "revenue", "ts", "device_type", "country", "is_bot", "received_at",
-    ],
-    "assignments": [
-        "assignment_id", "experiment_id", "user_id", "variant",
-        "assigned_at", "eligibility",
-    ],
-    "experiments": [
-        "experiment_id", "name", "hypothesis", "primary_metric",
-        "guardrail_metrics", "traffic_split", "min_effect", "start_date", "end_date",
-        "status",
-    ],
-    "user_covariates": [
-        "user_id", "pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases",
-        "account_age_days", "country", "device_type",
-    ],
-    "experiment_versions": [
-        "experiment_id", "version", "name", "hypothesis", "primary_metric",
-        "guardrail_metrics", "traffic_split", "min_effect", "status", "config_hash",
-        "created_at",
-    ],
-}
+from config import DUCKDB_PATH
+from db import create_raw_tables
 
 
 def insert(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame) -> int:
-    """Append ``df`` to ``raw.<table>``. Returns the number of rows written."""
-    if table not in _TABLE_COLUMNS:
-        raise ValueError(f"unknown table: {table}")
-    _incoming = df[_TABLE_COLUMNS[table]]  # KeyError here surfaces schema/df drift early
+    """Append ``df`` to ``raw.<table>``. Returns the number of rows written.
+
+    Columns go by their names. One that the table does not have is an error.
+    """
     # DuckDB finds the DataFrame by its variable name. Registering it does the same, but
     # DuckDB 2 refuses that while an earlier result on the connection is partly read.
-    con.execute(f"INSERT INTO raw.{table} SELECT * FROM _incoming")
-    return len(_incoming)
+    con.execute(f"insert into raw.{table} by name select * from df")
+    return len(df)
 
 
 class EventSink(ABC):
@@ -75,7 +48,7 @@ class DuckDBSink(EventSink):
             if wal.exists():
                 wal.unlink()
         self.con = duckdb.connect(str(self.db_path))
-        self.con.execute(SCHEMA_SQL.read_text())
+        create_raw_tables(self.con)
 
     def write(self, table: str, df: pd.DataFrame) -> int:
         return insert(self.con, table, df)

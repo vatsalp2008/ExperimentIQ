@@ -6,7 +6,6 @@ disagree.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -74,6 +73,7 @@ class AnalysisResult:
     n_treatment: int
     srm: srm.SRMResult
     metrics: list[metrics.MetricResult]    # primary, then guardrails, then the rest
+    without_data: list[metrics.Metric]     # the metrics that are not among them
     always_valid_p: float                  # primary metric
     novelty: novelty.NoveltyResult | None  # primary metric
     bayesian: bayesian.BayesianResult
@@ -92,11 +92,12 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
     with read_conn() as con:
         config = load_config(con, experiment_id)
         primary_metric = metrics.get(config.primary_metric)
+        # Every column name comes from the metric catalog, never from user input.
         m = con.execute(
-            "select * from experiment_metrics where experiment_id = ?",
+            f"select variant, {', '.join(metrics.USER_COLUMNS)} "
+            "from experiment_metrics where experiment_id = ?",
             [experiment_id],
         ).df()
-        # The column name comes from the metric catalog, never from user input.
         ts = con.execute(
             f"select variant, event_date, {primary_metric.name} "
             "from metric_timeseries where experiment_id = ? order by event_date",
@@ -116,13 +117,20 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
     srm_res = srm.check(
         len(control), len(treatment), expected_split=config.traffic_split
     )
-    results = metrics.evaluate(
-        control, treatment, config.primary_metric, config.guardrail_metrics
-    )
+    try:
+        results = metrics.evaluate(
+            control, treatment, config.primary_metric, config.guardrail_metrics
+        )
+    except metrics.NotMeasurable as e:
+        raise NotAnalysable(f"the primary metric has no usable data ({e})") from e
     primary = results[0]
+    measured = {r.metric.name for r in results}
+    without_data = [m for m in metrics.CATALOG.values() if m.name not in measured]
 
     try:
-        novelty_res = novelty.analyze(ts, metric=primary_metric.name)
+        novelty_res = novelty.analyze(
+            ts, metric=primary_metric.name, lower_is_better=primary_metric.lower_is_better
+        )
     except ValueError:                     # no day has users in both groups
         novelty_res = None
 
@@ -138,6 +146,7 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
         n_treatment=len(treatment),
         srm=srm_res,
         metrics=results,
+        without_data=without_data,
         always_valid_p=sequential.always_valid_pvalue(*primary.values),
         novelty=novelty_res,
         bayesian=bayesian.beta_binomial(
@@ -149,6 +158,9 @@ def analyze_experiment(experiment_id: str = DEMO_EXPERIMENT_ID) -> AnalysisResul
             srm=srm_res,
             primary=primary,
             guardrails=[r for r in results if r.role == "guardrail"],
+            guardrails_without_data=[
+                m for m in without_data if m.name in config.guardrail_metrics
+            ],
             min_effect=config.min_effect,
             power=power_res,
             novelty=novelty_res,
@@ -193,6 +205,15 @@ class SequentialReadout:
         return next((d.day for d in self.days if d.always_valid_p < self.alpha), None)
 
 
+def _added_up(column: str) -> str:
+    """SQL that turns a user's days into a column of the experiment_metrics mart."""
+    if column == "converted":
+        return "max(case when u.purchases > 0 then 1 else 0 end)"
+    if column == "load_times":
+        return "flatten(list(u.load_times))"
+    return f"sum(u.{column})"
+
+
 def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialReadout:
     """Repeat the primary metric's test after every day of the experiment.
 
@@ -201,18 +222,16 @@ def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialRea
     """
     with read_conn() as con:
         config = load_config(con, experiment_id)
+        metric = metrics.get(config.primary_metric)
+        # Every column name comes from the metric catalog, never from user input.
+        needed = [c for c in (metric.numerator, metric.denominator) if c]
         totals = con.execute(
-            """
+            f"""
             select
                 upto.event_date,
                 u.variant,
-                sum(u.sessions)                                  as sessions,
-                sum(u.pageviews)                                 as pageviews,
-                sum(u.clicks)                                    as clicks,
-                sum(u.purchases)                                 as purchases,
-                sum(u.revenue)                                   as revenue,
-                max(case when u.purchases > 0 then 1 else 0 end) as converted,
-                any_value(m.pre_exp_revenue)                     as pre_exp_revenue
+                {", ".join(f"{_added_up(c)} as {c}" for c in needed)},
+                any_value(m.pre_exp_revenue) as pre_exp_revenue
             from int_user_daily u
             join experiment_metrics m using (experiment_id, user_id)
             join (
@@ -226,15 +245,15 @@ def sequential_readout(experiment_id: str = DEMO_EXPERIMENT_ID) -> SequentialRea
     if totals.empty:
         raise NoEvents(experiment_id)
 
-    metric = metrics.get(config.primary_metric)
     start = pd.Timestamp(config.start_date or totals.event_date.min()).normalize()
     days = []
     for as_of, users in totals.groupby("event_date"):
         control, treatment = (users[users.variant == v] for v in ("control", "treatment"))
         if min(len(control), len(treatment)) < 2:
             continue
-        result = metrics.measure(metric, "primary", control, treatment)
-        if math.isnan(result.test.p_value):      # for example, nobody has bought yet
+        try:
+            result = metrics.measure(metric, "primary", control, treatment)
+        except metrics.NotMeasurable:            # for example, nobody has bought yet
             continue
         days.append(DayReading(
             day=(as_of - start).days + 1, date=as_of.date(), n_users=len(users),
@@ -400,7 +419,8 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
     """
     with read_conn() as con:
         m = con.execute(
-            "select * from experiment_metrics where experiment_id = ?",
+            "select user_id, variant, pre_exp_revenue, revenue from experiment_metrics "
+            "where experiment_id = ?",
             [experiment_id],
         ).df()
     if m.empty:

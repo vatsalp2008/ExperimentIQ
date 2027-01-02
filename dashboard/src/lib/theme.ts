@@ -92,7 +92,15 @@ export function valueAxis(values: number[], { zero = true } = {}) {
   };
 }
 
-// Fixed decimals with a real minus sign, which lines up with "+" in a column.
-export const fixed = (v: number, digits: number) => v.toFixed(digits).replace("-", "−");
+// Fixed decimals with a real minus sign, which lines up with "+" in a column. What
+// rounds to zero has no sign.
+export const fixed = (v: number, digits: number) =>
+  v.toLocaleString("en-US", {
+    minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: "negative",
+  }).replace("-", "−");
 
 export const signed = (v: number, digits: number) => (v >= 0 ? "+" : "") + fixed(v, digits);
+
+// As many digits as it takes to compare effects: 0.0033 and 180, not 1.8e+2.
+export const rounded = (v: number, digits = 2) =>
+  v.toLocaleString("en-US", { maximumSignificantDigits: digits }).replace("-", "−");

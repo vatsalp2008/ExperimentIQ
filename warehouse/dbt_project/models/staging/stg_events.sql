@@ -30,6 +30,9 @@ select
     device_type,
     country,
     received_at,
+    -- Only pages load.
+    case when event_type = 'pageview' then load_time_ms end as load_time_ms,
+    case when event_type = 'pageview' then is_error end     as is_error,
     -- Hours between the event happening and landing in the warehouse.
     date_diff('second', ts, received_at) / 3600.0       as arrival_lag_hours
 from deduped

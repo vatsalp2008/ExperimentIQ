@@ -115,8 +115,14 @@ def test_results(client):
     assert [(m["name"], m["role"]) for m in body["metrics"]] == [
         ("purchase_rate", "primary"),
         ("ctr", "guardrail"), ("revenue", "guardrail"),
+        ("error_rate", "guardrail"), ("load_time_p95", "guardrail"),
         ("conversion_rate", "secondary"), ("pageviews_per_session", "secondary"),
+        ("session_duration", "secondary"), ("load_time_p50", "secondary"),
     ]
+    assert body["without_data"] == []
+    p95 = body["metrics"][4]
+    assert (p95["unit"], p95["decimals"], p95["lower_is_better"]) == ("ms", 0, True)
+    assert p95["test"]["method"] == "quantile_test" and 2_000 < p95["baseline"] < 3_500
     # Revenue effect is real in the simulator.
     revenue = body["metrics"][2]
     assert revenue["test"]["estimate"] > 0

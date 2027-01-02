@@ -29,11 +29,11 @@ metrics, novelty detection, and causal inference (DiD + PSM).
   log in Postgres, settings cached in Redis               ▼
                                               [dbt transformation layer]
                                               staging → intermediate → marts
-                                              (13 models, 21 data tests)
+                                              (14 models, 24 data tests)
                                                           │
                                                           ▼
                                               [Statistical engine]  ◄── CLI / analysis.py
-                                              power · welch · delta-method · CUPED ·
+                                              power · welch · delta-method · quantiles · CUPED ·
                                               sequential (OBF/Pocock/mSPRT) ·
                                               multiple-testing · SRM · novelty ·
                                               causal (DiD, PSM)
@@ -55,13 +55,14 @@ into the same raw table.
 | Welch's t-test | `stats_engine/hypothesis.py` | Difference in means, unequal variance ([ADR-001](docs/ADR-001-welch-ttest.md)) |
 | Mann-Whitney U | `stats_engine/hypothesis.py` | Non-parametric test for skewed metrics |
 | Delta method | `stats_engine/hypothesis.py` | Correct SEs for ratio metrics ([ADR-003](docs/ADR-003-delta-method.md)) |
+| Quantile test | `stats_engine/hypothesis.py` | Percentiles such as the p95 of all page loads ([ADR-016](docs/ADR-016-load-times.md)) |
 | CUPED | `stats_engine/cuped.py` | Pre-experiment covariate variance reduction ([ADR-002](docs/ADR-002-cuped.md)) |
 | Sequential testing | `stats_engine/sequential.py` | O'Brien-Fleming / Pocock boundaries + mSPRT ([ADR-004](docs/ADR-004-sequential-testing.md)) |
 | Multiple testing | `stats_engine/multiple_testing.py` | Bonferroni / Holm / Benjamini-Hochberg |
 | Bayesian A/B | `stats_engine/bayesian.py` | Beta-Binomial: P(treatment>control), credible interval, expected loss ([ADR-009](docs/ADR-009-bayesian.md)) |
 | SRM detection | `stats_engine/srm.py` | Chi-square hard block on split mismatch ([ADR-007](docs/ADR-007-srm-hard-block.md)) |
 | Novelty detection | `stats_engine/novelty.py` | Weekly effect decay, tested for significance |
-| Metric catalog | `stats_engine/metrics.py` | The five metrics an experiment can use, and the test and correction each one gets |
+| Metric catalog | `stats_engine/metrics.py` | The nine metrics an experiment can use: which way is better, and the test and correction each one gets |
 | Ship decision | `stats_engine/decision.py` | One verdict with a reason for every check ([ADR-013](docs/ADR-013-ship-decision.md)) |
 | Causal: DiD | `stats_engine/causal/did.py` | Difference-in-Differences with errors clustered by unit, overall and per period; parallel-trends check |
 | Causal: PSM | `stats_engine/causal/psm.py` | Propensity-score matching, ATT + balance |
@@ -81,20 +82,25 @@ Numbers below are from the default run (20,000 users, 21 days, ~228k events;
 reproduce with `make demo`). They are the *measured* values, not aspirations.
 
 **Treatment effect (checkout CTA redesign):** the primary metric is purchase
-rate; click-through rate and revenue are guardrails.
+rate; click-through rate, revenue, error rate and load time are guardrails.
 
 | Metric | Role | Δ (treatment − control) | 95% CI | p-value | Significant |
 |---|---|---|---|---|---|
 | purchase_rate (delta) | primary | +0.0041 | [0.0012, 0.0071] | 0.006 | ✅ |
 | ctr (delta) | guardrail | +0.0080 | [0.0055, 0.0104] | 1.3e-10 | ✅ |
-| revenue (CUPED) | guardrail | +2.03 | [0.69, 3.37] | 0.003 | ✅ |
+| revenue (CUPED) | guardrail | +2.03 | [0.69, 3.36] | 0.003 | ✅ |
 | revenue (Welch, for comparison) | | +2.04 | [0.55, 3.54] | 0.007 | ✅ |
-| conversion_rate (CUPED) | secondary | +0.0124 | [0.0027, 0.0220] | 0.012 | ✅ |
+| error_rate (delta) | guardrail | +0.0005 | [−0.0007, 0.0016] | 0.410 | |
+| load_time_p95 (quantile) | guardrail | +17 ms | [−36, 69] | 0.534 | |
+| conversion_rate (CUPED) | secondary | +0.0124 | [0.0027, 0.0221] | 0.012 | ✅ |
 | pageviews_per_session (delta) | secondary | +0.0111 | [−0.0067, 0.0288] | 0.221 | |
+| session_duration (delta) | secondary | +7.7 s | [4.3, 11.1] | 1.0e-5 | ✅ |
+| load_time_p50 (quantile) | secondary | +1 ms | [−14, 16] | 0.907 | |
 
 P-values are shown before correction. After correcting within each role
 (Bonferroni for guardrails, Benjamini-Hochberg for secondary metrics) every ✅
-still holds.
+still holds. The change was never meant to touch errors or load times, and it doesn't.
+Visits get longer because more of them go on to the checkout.
 
 - **CUPED:** covariate correlation ρ≈0.45 → **~20% variance reduction** on
   revenue; the 95% CI tightens from width 2.99 → 2.68 (equivalent to running the
@@ -107,7 +113,7 @@ still holds.
 - **Novelty:** **possible** — the first-week effect is ~1.8× the later effect, but
   at this size that could be noise (p=0.18), so it is shown and does not block.
 - **Decision:** **keep running** — the gain is significant and no guardrail
-  dropped, but 20,000 users give only 76% power to detect a 10% change in purchase
+  got worse, but 20,000 users give only 76% power to detect a 10% change in purchase
   rate. The target is 80%, which takes about 1,000 more users per group.
 
 The verdict is one of *ship*, *keep running*, *do not ship* or *invalid*. It is
@@ -148,12 +154,13 @@ advance:
 | `no_effect` | Nothing changes | do not ship |
 | `harmful` | Every metric gets worse | do not ship |
 | `fading` | A strong first week that wears off, leaving a small gain | keep running |
-| `guardrail_breach` | The primary metric improves while a guardrail drops | do not ship |
+| `guardrail_breach` | The primary metric improves while a guardrail gets worse | do not ship |
 
 The default of 50,000 users over 21 days is enough to detect a 10% change in any
-metric at a 50/50 split. In 150 simulated experiments of that size, winners got "ship"
-96% of the time and every other scenario always got its verdict. The misses are the
-false alarms that the SRM and novelty checks allow by design (1% and 5%).
+metric at a 50/50 split. To check that, every scenario was simulated four times with each
+of the nine metrics as the primary one: **178 of 180 verdicts were right.** One winner was
+told to keep running by a false novelty alarm, and one change without any effect looked
+like a win. Tests at the 5% level make such mistakes now and then, by design.
 
 Every experiment gets its own users, so generating data never changes the results of
 another one. `make seed` and `make demo` start over with a new warehouse that holds
@@ -306,7 +313,7 @@ Or step by step:
 
 ```bash
 make seed             # simulate the demo into a new DuckDB warehouse
-make dbt-build        # run all dbt models + data tests
+make dbt-build        # run all dbt models + data tests (after an update, this also upgrades your warehouse)
 make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
 make causal-demo      # DiD + PSM
@@ -366,6 +373,7 @@ experimentiq/
 13. [One ship decision, with reasons](docs/ADR-013-ship-decision.md)
 14. [The first assignment is written down and stays](docs/ADR-014-assignment-service.md)
 15. [MLflow keeps the readouts that matter](docs/ADR-015-mlflow.md)
+16. [Load times and errors: percentiles, and lower is better](docs/ADR-016-load-times.md)
 
 ---
 
@@ -373,6 +381,8 @@ experimentiq/
 
 - Deng, Xu, Kohavi, Walker (2013). *Improving the Sensitivity of Online
   Controlled Experiments by Utilizing Pre-Experiment Data* (CUPED).
+- Deng, Knoblich, Lu (2018). *Applying the Delta Method in Metric Analytics: A
+  Practical Guide with Novel Ideas* (ratios and percentiles).
 - Johari, Pekelis, Walsh (2015). *Always Valid Inference: Bringing Sequential
   Analysis to A/B Testing* (mSPRT).
 - O'Brien & Fleming (1979). *A Multiple Testing Procedure for Clinical Trials.*

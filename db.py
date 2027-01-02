@@ -14,10 +14,11 @@ from __future__ import annotations
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import duckdb
 
-from config import DUCKDB_PATH
+from config import DUCKDB_PATH, ROOT
 
 # How long to wait for another PROCESS (`make dbt-build`, a DuckDB shell) to let go
 # of the file. Inside this process the lock below does the waiting, without a limit.
@@ -77,14 +78,14 @@ class _ReadWriteLock:
 _lock = _ReadWriteLock()
 
 
-def _connect(read_only: bool) -> duckdb.DuckDBPyConnection:
-    if not DUCKDB_PATH.exists():       # connecting to write would create an empty one
+def _connect(path: Path, read_only: bool) -> duckdb.DuckDBPyConnection:
+    if not path.exists():              # connecting to write would create an empty one
         raise WarehouseUnavailable("There is no warehouse yet. Create one with `make demo`.")
     deadline = time.monotonic() + OTHER_PROCESS_TIMEOUT_S
     while True:
         try:
             return duckdb.connect(
-                str(DUCKDB_PATH), read_only=read_only,
+                str(path), read_only=read_only,
                 config=_READ_ONLY_CONFIG if read_only else {},
             )
         except duckdb.IOException as e:
@@ -101,7 +102,7 @@ def _connect(read_only: bool) -> duckdb.DuckDBPyConnection:
 def read_conn():
     """Reads the warehouse, and nothing else on this computer."""
     with _lock.shared():
-        con = _connect(read_only=True)
+        con = _connect(DUCKDB_PATH, read_only=True)
         try:
             yield con
         finally:
@@ -112,18 +113,28 @@ def read_conn():
 def write_conn():
     """One transaction: committed on success, rolled back if anything raises."""
     with _lock.exclusive():
-        con = _connect(read_only=False)
+        con = _connect(DUCKDB_PATH, read_only=False)
         try:
             con.begin()
+            create_raw_tables(con)
             yield con
             con.commit()
         finally:
             con.close()                    # takes back whatever was not committed
 
 
-def exclusive():
+@contextmanager
+def exclusive(path: Path):
     """Keep this process away from the file while another program works on it (dbt)."""
-    return _lock.exclusive()
+    with _lock.exclusive():
+        with _connect(path, read_only=False) as con:
+            create_raw_tables(con)
+        yield
+
+
+def create_raw_tables(con: duckdb.DuckDBPyConnection) -> None:
+    """Create the raw tables, or add the columns that an older warehouse lacks."""
+    con.execute((ROOT / "warehouse" / "schema.sql").read_text())
 
 
 def marts_exist() -> bool:

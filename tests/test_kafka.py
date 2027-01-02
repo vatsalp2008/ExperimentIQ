@@ -15,12 +15,14 @@ def test_serialize_roundtrip_handles_datetime_and_none():
         "event_type": "purchase", "page": "/p", "revenue": 12.5,
         "ts": datetime(2026, 6, 1, 10, 30), "device_type": "mobile",
         "country": "US", "is_bot": False, "received_at": datetime(2026, 6, 1, 10, 31),
+        "load_time_ms": None, "is_error": pd.NA,
     }
     back = kafka_io.deserialize(kafka_io.serialize(rec))
     assert back["event_id"] == "e1"
     assert back["revenue"] == 12.5
     assert back["is_bot"] is False
     assert back["ts"] == "2026-06-01T10:30:00"  # datetime -> ISO string
+    assert back["is_error"] is None
 
     # None revenue (non-purchase) must survive.
     rec2 = dict(rec, event_type="pageview", revenue=None)

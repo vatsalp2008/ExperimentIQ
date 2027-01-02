@@ -1,6 +1,7 @@
 """Pydantic request/response models for the API."""
 from __future__ import annotations
 
+import math
 import re
 from datetime import date, datetime
 from typing import Annotated
@@ -102,7 +103,7 @@ class TestResultOut(BaseModel):
     estimate: float
     ci_lower: float
     ci_upper: float
-    effect_size: float
+    effect_size: float | None       # None for a ratio that is 0 in the control group
     significant: bool
 
 
@@ -145,11 +146,12 @@ class MetricOut(BaseModel):
     name: str
     label: str
     description: str
+    lower_is_better: bool
+    unit: str                       # "" if it has none
+    decimals: int                   # how many to show
 
 
-class MetricResultOut(BaseModel):
-    name: str
-    label: str
+class MetricResultOut(MetricOut):
     role: str                       # "primary" | "guardrail" | "secondary"
     baseline: float                 # the control group's value
     treated: float                  # the treatment group's value, before CUPED
@@ -212,6 +214,7 @@ class ResultsOut(BaseModel):
     n_treatment: int
     srm: SRMOut
     metrics: list[MetricResultOut]  # primary, then guardrails, then the rest
+    without_data: list[str]         # labels of the metrics that are not among them
     always_valid_p: float           # of the primary metric
     novelty: NoveltyOut | None      # of the primary metric
     power: EffectPowerOut | None    # of the primary metric
@@ -310,6 +313,10 @@ class TimeseriesPoint(BaseModel):
     revenue: float | None = None
     ctr: float | None = None
     pageviews_per_session: float | None = None
+    session_duration: float | None = None
+    error_rate: float | None = None
+    load_time_p50: float | None = None
+    load_time_p95: float | None = None
 
 
 class DidWeekOut(BaseModel):
@@ -386,13 +393,21 @@ def _test_out(t) -> TestResultOut:
     return TestResultOut(
         method=t.method, statistic=t.statistic, p_value=t.p_value,
         estimate=t.estimate, ci_lower=t.ci_lower, ci_upper=t.ci_upper,
-        effect_size=t.effect_size, significant=t.significant,
+        effect_size=None if math.isnan(t.effect_size) else t.effect_size,
+        significant=t.significant,
     )
 
 
-def _metric_out(r: metrics.MetricResult) -> MetricResultOut:
+def metric_out(m: metrics.Metric) -> MetricOut:
+    return MetricOut(
+        name=m.name, label=m.label, description=m.description,
+        lower_is_better=m.lower_is_better, unit=m.unit, decimals=m.decimals,
+    )
+
+
+def _metric_result_out(r: metrics.MetricResult) -> MetricResultOut:
     return MetricResultOut(
-        name=r.metric.name, label=r.metric.label, role=r.role,
+        **dict(metric_out(r.metric)), role=r.role,
         baseline=r.baseline, treated=r.treated,
         relative_change=r.relative_change, change=r.change,
         adjusted_p_value=r.adjusted_p_value,
@@ -424,7 +439,8 @@ def results_to_schema(r: "analysis.AnalysisResult") -> ResultsOut:
             observed_split=r.srm.observed_split, expected_split=r.srm.expected_split,
             control_n=r.srm.control_n, treatment_n=r.srm.treatment_n,
         ),
-        metrics=[_metric_out(m) for m in r.metrics],
+        metrics=[_metric_result_out(m) for m in r.metrics],
+        without_data=[m.label for m in r.without_data],
         always_valid_p=r.always_valid_p,
         novelty=novelty,
         power=EffectPowerOut(

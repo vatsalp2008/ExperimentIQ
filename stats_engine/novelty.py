@@ -8,9 +8,9 @@ Detection: bucket the experiment into weekly windows, measure the treatment
 effect (treatment metric - control metric) in each window, and check whether the
 effect decays over calendar time. Two conditions must BOTH hold:
 
-1. **Size** -- the first week's effect is at least 30% larger than the settled
-   effect (the later half of the weeks).
-2. **Significance** -- a one-sided Welch test on the daily effects says the drop
+1. **Size** -- the first week's improvement is at least 30% larger than the settled
+   one (the later half of the weeks).
+2. **Significance** -- a one-sided Welch test on the daily effects says the decline
    is unlikely to be noise.
 
 The second condition matters. Weekly effects are noisy, and the size rule on its
@@ -55,6 +55,7 @@ def analyze(
     metric: str = "conversion_rate",
     date_col: str = "event_date",
     variant_col: str = "variant",
+    lower_is_better: bool = False,
     window_days: int = 7,
     novelty_threshold: float = 1.3,
     alpha: float = 0.05,
@@ -64,7 +65,8 @@ def analyze(
     ``novelty_threshold`` is the ratio of early-to-stabilised effect above which
     the drop is big enough to matter (1.3 = the first week's lift is >=30% larger
     than the settled lift). ``alpha`` is the significance level for calling that
-    drop real.
+    drop real. Effects are reported as they are, but only an improvement can fade:
+    with ``lower_is_better`` that is a negative effect.
     """
     df = timeseries.copy()
     df[date_col] = pd.to_datetime(df[date_col])
@@ -88,16 +90,17 @@ def analyze(
         late_weeks = weekly.index[-1:]
     stabilised = float(weekly.loc[late_weeks].mean())
 
-    # Size: did a positive effect shrink materially (or vanish altogether)?
-    shrank = early > 0 and n_weeks > 1 and early > novelty_threshold * max(stabilised, 0.0)
+    # Size: did an improvement shrink materially (or vanish altogether)?
+    sign = -1 if lower_is_better else 1
+    shrank = n_weeks > 1 and sign * early > novelty_threshold * max(sign * stabilised, 0.0)
 
     # Significance: is that drop more than day-to-day noise?
     status: NoveltyStatus = "none"
     p_value = None
     if shrank:
         status = "possible"
-        early_days = effect[week == weekly.index[0]]
-        late_days = effect[week.isin(late_weeks)]
+        early_days = sign * effect[week == weekly.index[0]]
+        late_days = sign * effect[week.isin(late_weeks)]
         if min(len(early_days), len(late_days)) >= _MIN_DAYS_PER_WINDOW:
             p_value = float(stats.ttest_ind(
                 early_days, late_days, equal_var=False, alternative="greater"
@@ -111,7 +114,7 @@ def analyze(
         early_effect=float(early),
         stabilised_effect=stabilised,
         status=status,
-        decay_ratio=float(early / stabilised) if stabilised > 0 else None,
+        decay_ratio=float(early / stabilised) if sign * stabilised > 0 else None,
         p_value=p_value,
         # If it is still fading, the settled level has not been seen yet.
         recommended_min_duration_days=(

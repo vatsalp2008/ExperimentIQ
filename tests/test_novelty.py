@@ -32,6 +32,26 @@ def test_detects_decaying_effect():
     assert res.recommended_min_duration_days > 21
 
 
+def test_only_an_improvement_can_fade():
+    """Load times: a drop is the good news, and it is what has to last."""
+    fading = 0.01 + 0.04 * np.exp(-np.arange(21) / 4.0)
+    faster, slower = _timeseries(-fading), _timeseries(fading)
+    res = novelty.analyze(faster, metric="conversion_rate", lower_is_better=True)
+    assert res.is_novelty_present and res.decay_ratio > 1.3
+    assert res.early_effect < res.stabilised_effect < 0        # reported as it is
+    assert novelty.analyze(faster, metric="conversion_rate").status == "none"
+    assert novelty.analyze(slower, metric="conversion_rate", lower_is_better=True).status == "none"
+
+
+def test_lower_is_better_is_the_same_check_upside_down():
+    for seed in range(60):
+        effect = _noisy_effects(np.full(21, 0.004), sd=0.007, seed=seed)
+        mirrored = effect.assign(conversion_rate=-effect.conversion_rate)
+        res, other = novelty.analyze(effect), novelty.analyze(mirrored, lower_is_better=True)
+        assert (other.status, other.p_value) == (res.status, res.p_value)
+        assert other.effect_by_week == [-e for e in res.effect_by_week]
+
+
 def test_stable_effect_not_flagged():
     days = np.arange(21)
     effect = np.full_like(days, 0.02, dtype=float)

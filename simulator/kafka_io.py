@@ -19,10 +19,11 @@ import pandas as pd
 BOOTSTRAP = os.environ.get("EXPERIMENTIQ_KAFKA_BOOTSTRAP", "localhost:9092")
 EVENTS_TOPIC = "raw-events"
 
-# Columns of raw.events, in schema order (see warehouse/schema.sql).
+# Columns of raw.events (see warehouse/schema.sql).
 EVENT_COLUMNS = [
     "event_id", "user_id", "session_id", "event_type", "page",
     "revenue", "ts", "device_type", "country", "is_bot", "received_at",
+    "load_time_ms", "is_error",
 ]
 
 
@@ -31,6 +32,8 @@ def _default(o):
         return o.isoformat()
     if isinstance(o, pd.Timestamp):
         return o.isoformat()
+    if o is pd.NA:
+        return None
     raise TypeError(f"not JSON-serializable: {type(o)}")
 
 
@@ -50,8 +53,10 @@ def records_to_frame(records: Iterable[dict]) -> pd.DataFrame:
     df = pd.DataFrame(records, columns=EVENT_COLUMNS)
     df["ts"] = pd.to_datetime(df["ts"], format="ISO8601")
     df["received_at"] = pd.to_datetime(df["received_at"], format="ISO8601")
-    df["revenue"] = pd.to_numeric(df["revenue"], errors="coerce")
+    for number in ("revenue", "load_time_ms"):
+        df[number] = pd.to_numeric(df[number], errors="coerce")
     df["is_bot"] = df["is_bot"].astype(bool)
+    df["is_error"] = df["is_error"].astype("boolean")       # can be missing
     return df
 
 

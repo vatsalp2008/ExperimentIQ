@@ -22,6 +22,9 @@ export interface MetricInfo {
   name: string;
   label: string;
   description: string;
+  lower_is_better: boolean;
+  unit: string; // "" if it has none
+  decimals: number; // how many to show
 }
 
 // Something the simulator can do to an experiment's users.
@@ -55,7 +58,7 @@ export interface TestResult {
   estimate: number;
   ci_lower: number;
   ci_upper: number;
-  effect_size: number;
+  effect_size: number | null;
   significant: boolean;
 }
 
@@ -108,9 +111,7 @@ export interface Bayesian {
 
 export type MetricRole = "primary" | "guardrail" | "secondary";
 
-export interface MetricResult {
-  name: string;
-  label: string;
+export interface MetricResult extends MetricInfo {
   role: MetricRole;
   baseline: number;
   treated: number;
@@ -136,6 +137,7 @@ export interface Results {
   n_treatment: number;
   srm: SRM;
   metrics: MetricResult[]; // primary, then guardrails, then the rest
+  without_data: string[]; // labels of the metrics that are not among them
   always_valid_p: number;
   novelty: Novelty | null;
   power: EffectPower | null;
@@ -182,12 +184,7 @@ export interface LateArrivals {
 export interface TimeseriesPoint {
   variant: string;
   event_date: string;
-  active_users: number;
-  purchase_rate: number | null;
-  conversion_rate: number | null;
-  revenue: number | null;
-  ctr: number | null;
-  pageviews_per_session: number | null;
+  active_users: number; // and a daily value for every metric
 }
 
 // A launch in one of two regions, simulated with a known effect.
