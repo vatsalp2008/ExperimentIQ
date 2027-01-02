@@ -2,6 +2,22 @@ import { expect, test } from "./setup.ts";
 
 test.beforeEach(({ page }) => page.goto("/#sql"));
 
+test("the editor is locked until its query knows the experiment", async ({ page }) => {
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  await page.route("**/experiments", async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  await page.reload();
+  const editor = page.getByLabel("SQL query");
+  await expect(editor).toHaveValue(/experiment_id = ''/);
+  await expect(editor).not.toBeEditable();
+  arrive();
+  await expect(editor).toHaveValue(/experiment_id = '\w+'/);
+  await expect(editor).toBeEditable();
+});
+
 test("every ready-made query runs and can be explained", async ({ page }) => {
   const queries = page.getByRole("heading", { name: "Query explorer" }).locator("../..").getByRole("button")
     .filter({ hasNotText: /^(Run|Explain)$/ });

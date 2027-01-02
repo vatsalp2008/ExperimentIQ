@@ -149,6 +149,7 @@ export default function SQLExplorer() {
           aria-label="SQL query"
           value={sql}
           onChange={(e) => setTyped(e.target.value)}
+          readOnly={starting}
           spellCheck={false}
           rows={8}
           className="w-full rounded-md border p-3 font-mono text-xs"

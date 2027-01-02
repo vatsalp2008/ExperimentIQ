@@ -28,7 +28,7 @@ export const useStore = create<State>((set, get) => ({
   resultsError: null,
   timeseries: [],
   warehouseReady: false,
-  loading: false,
+  loading: true, // until init() is done
   working: null,
   error: null,
 
