@@ -79,6 +79,7 @@ test("the cluster example shows which test gets it wrong", async ({ page }) => {
 
 test("a link opens the panel it names", async ({ page }) => {
   await page.goto("/");
+  await expect(page).toHaveTitle("ExperimentIQ");
   for (const name of ["Diagnostics", "SQL Explorer", "Builder"]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.locator("nav [aria-current=page]")).toHaveText(name);
