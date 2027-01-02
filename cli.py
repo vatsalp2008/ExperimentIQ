@@ -24,6 +24,7 @@ from typing import Annotated, get_args
 import duckdb
 import typer
 from pydantic import ValidationError
+from rich import box
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
@@ -159,8 +160,41 @@ _VERDICTS = {
 _CHANGES = {
     "better": "[green]better[/]",
     "worse": "[red]worse[/]",
-    "none": "[dim]no significant change[/]",
+    "none": "[dim]no clear change[/]",
 }
+
+_ROLES = {"primary": "Primary metric", "guardrail": "Guardrails", "secondary": "Other metrics"}
+
+
+def _metrics_table(experiment_id: str, res: analysis.AnalysisResult) -> Table:
+    """Every metric, laid out as in the dashboard. It fits into a terminal of 80 columns."""
+    table = Table(
+        title=f"Experiment {experiment_id} — N={res.n_control:,} / {res.n_treatment:,}",
+        box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, padding=(0, 1, 0, 0),
+    )
+    table.add_column("Metric")
+    table.add_column("Control", justify="right")
+    table.add_column("Difference\n95% CI", justify="right", no_wrap=True)
+    table.add_column("Change", justify="right")
+    table.add_column("p-value", justify="right", no_wrap=True)
+    table.add_column("Result")
+    role = None
+    for m in res.metrics:
+        if m.role != role:
+            role = m.role
+            table.add_section()
+            table.add_row(f"[bold]{_ROLES[role]}[/]")
+        t, show = m.test, m.metric.show
+        table.add_row(
+            m.metric.label,
+            show(m.baseline),
+            f"{show(t.estimate, '+')}\n[dim]{show(t.ci_lower)} to {show(t.ci_upper)}[/]",
+            "" if m.relative_change is None else f"{m.relative_change:+.1%}",
+            f"{t.p_value:.2g}" if role == "primary"
+            else f"{m.adjusted_p_value:.2g}\n[dim]raw {t.p_value:.2g}[/]",
+            _CHANGES[m.change],
+        )
+    return table
 
 
 @app.command("run-experiment")
@@ -186,32 +220,10 @@ def run_experiment(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"(p={res.srm.p_value:.3f}). Arms are comparable.\n"
         )
 
-    table = Table(title=f"Experiment {experiment_id} — N={res.n_control:,} / {res.n_treatment:,}")
-    table.add_column("Metric")
-    table.add_column("Role")
-    table.add_column("Control", justify="right")
-    table.add_column("Δ", justify="right")
-    table.add_column("95% CI", justify="right")
-    table.add_column("p-value", justify="right")
-    table.add_column("corrected", justify="right")
-    table.add_column("Result")
-    for m in res.metrics:
-        t, show = m.test, m.metric.show
-        change = f" ({m.relative_change:+.1%})" if m.relative_change is not None else ""
-        table.add_row(
-            m.metric.label,
-            m.role,
-            show(m.baseline),
-            f"{show(t.estimate, '+')}{change}",
-            f"{show(t.ci_lower)} to {show(t.ci_upper)}",
-            f"{t.p_value:.4g}",
-            "" if m.role == "primary" else f"{m.adjusted_p_value:.4g}",
-            _CHANGES[m.change],
-        )
-    console.print(table)
+    console.print(_metrics_table(experiment_id, res))
     console.print(
-        "[dim]Corrected p-values: Bonferroni across the guardrails, Benjamini-Hochberg "
-        "across the secondary metrics. The primary metric is a single planned test.[/]"
+        "\n[dim]P-values are corrected for testing several metrics: Bonferroni for the guardrails, "
+        "Benjamini-Hochberg for the others. The primary metric is a single planned test.[/]"
     )
     if res.without_data:
         console.print(f"[dim]No data for: {', '.join(m.label for m in res.without_data)}.[/]")

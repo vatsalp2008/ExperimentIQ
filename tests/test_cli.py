@@ -27,6 +27,18 @@ def test_run_experiment_prints_every_metric_and_the_verdict(warehouse):
         assert check.label in result.output
 
 
+def test_the_readout_fits_into_a_narrow_terminal(warehouse):
+    result = CliRunner().invoke(cli.app, ["run-experiment"], env={"COLUMNS": "80"})
+    lines = result.output.splitlines()
+    assert "…" not in result.output and max(map(len, lines)) <= 80          # nothing is cut off
+    guardrail = next(m for m in analysis.analyze_experiment().metrics if m.role == "guardrail")
+    row = next(i for i, line in enumerate(lines) if line.startswith("Click-through"))
+    assert guardrail.metric.label == "Click-through rate"
+    assert f"{guardrail.adjusted_p_value:.2g}" in lines[row]
+    assert f"{guardrail.test.ci_lower:.4f} to {guardrail.test.ci_upper:.4f}" in lines[row + 1]
+    assert f"raw {guardrail.test.p_value:.2g}" in lines[row + 1]
+
+
 @pytest.mark.parametrize("command", ["run-experiment", "causal-demo", "sql-benchmark"])
 def test_without_a_warehouse_it_says_how_to_make_one(command, tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DUCKDB_PATH", tmp_path / "none.duckdb")
