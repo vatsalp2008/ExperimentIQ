@@ -310,6 +310,10 @@ Each says what was decided, why, and what it costs.
 - Abadie, Imbens (2006). *Large Sample Properties of Matching Estimators for Average
   Treatment Effects* (the standard error of the matching).
 
+## License
+
+[MIT](LICENSE)
+
 ---
 
 *Built by Vatsal Patel · github.com/vatsalp2008/ExperimentIQ*
