@@ -11,16 +11,31 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-COUNTRIES = ["US", "GB", "CA", "DE", "FR", "IN", "BR", "AU"]
-COUNTRY_WEIGHTS = [0.35, 0.12, 0.08, 0.10, 0.08, 0.12, 0.08, 0.07]
-DEVICES = ["mobile", "desktop", "tablet"]
-DEVICE_WEIGHTS = [0.58, 0.34, 0.08]
+from assignment_service.eligibility import Targeting
+
+# The share of users in each country and on each device.
+COUNTRIES = {"US": 0.35, "GB": 0.12, "CA": 0.08, "DE": 0.10, "FR": 0.08, "IN": 0.12, "BR": 0.08, "AU": 0.07}
+DEVICES = {"mobile": 0.58, "desktop": 0.34, "tablet": 0.08}
 
 
-def generate_users(n_users: int, seed: int = 42, prefix: str = "user") -> pd.DataFrame:
+def _draw(
+    rng: np.random.Generator, n: int, shares: dict[str, float], only: list[str] | None
+) -> np.ndarray:
+    """``n`` names at random, each as often as its share says. A name in ``only`` that has
+    no share is as common as the rarest."""
+    if only:
+        shares = {name: shares.get(name, min(shares.values())) for name in only}
+    p = np.array(list(shares.values()))
+    return rng.choice(list(shares), size=n, p=p / p.sum())
+
+
+def generate_users(
+    n_users: int, seed: int = 42, prefix: str = "user", targeting: Targeting = Targeting()
+) -> pd.DataFrame:
     """Return a DataFrame of ``n_users`` stable user profiles.
 
-    ``prefix`` keeps the users of different experiments apart.
+    ``prefix`` keeps the users of different experiments apart. With ``targeting`` rules,
+    all of them are users who can take part.
 
     Columns:
         user_id, country, device_type, account_age_days,
@@ -30,11 +45,12 @@ def generate_users(n_users: int, seed: int = 42, prefix: str = "user") -> pd.Dat
     rng = np.random.default_rng(seed)
 
     user_ids = [f"{prefix}_{i:07d}" for i in range(n_users)]
-    country = rng.choice(COUNTRIES, size=n_users, p=COUNTRY_WEIGHTS)
-    device = rng.choice(DEVICES, size=n_users, p=DEVICE_WEIGHTS)
+    country = _draw(rng, n_users, COUNTRIES, targeting.countries)
+    device = _draw(rng, n_users, DEVICES, targeting.devices)
 
-    # A mix of brand-new users (age 0) and tenured users; supports new-user targeting.
-    account_age_days = rng.integers(0, 730, size=n_users)
+    # A mix of brand-new users (age 0) and tenured users.
+    oldest = targeting.max_account_age_days
+    account_age_days = rng.integers(0, 730 if oldest is None else min(oldest + 1, 730), size=n_users)
     account_age_days[rng.random(n_users) < 0.15] = 0  # ~15% brand-new
 
     # Latent affinity: log-normal, centred near 1.0, heavy right tail (whales).

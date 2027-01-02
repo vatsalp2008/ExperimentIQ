@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from api.routers import analytics, experiments, health, registry, results
 from api.ws import live_metrics
-from db import WarehouseUnavailable
+from db import OUTDATED, WarehouseUnavailable
 
 app = FastAPI(
     title="ExperimentIQ API",
@@ -43,12 +43,7 @@ def warehouse_unavailable(_: Request, error: WarehouseUnavailable) -> JSONRespon
 @app.exception_handler(duckdb.BinderException)
 @app.exception_handler(duckdb.CatalogException)
 def warehouse_outdated(_: Request, error: duckdb.Error) -> JSONResponse:
-    """A table or column this code needs is missing: the code is newer than the
-    warehouse, for example after a `git pull`."""
-    return JSONResponse(status_code=503, content={"detail": (
-        "The warehouse was built by an older version of this project. Update it with "
-        "`make dbt-build`. If that is not enough, `make demo` creates a new one."
-    )})
+    return JSONResponse(status_code=503, content={"detail": OUTDATED})
 
 
 @app.get("/", tags=["root"])

@@ -22,7 +22,7 @@ The spec asks for an assignment service with a log in Postgres and a cache in Re
 - **The database enforces it.** The primary key of the log is (experiment, user). If
   two requests for the same new user arrive together, one of them writes the row and
   the other one reads it.
-- **Redis holds the experiment's status and split,** not the assignments.
+- **Redis holds the experiment's status, split and targeting rules,** not the assignments.
 - **`make sync-assignments` copies the log into `raw.assignments`,** where the dbt
   models pick it up.
 - **All of it is optional.** The simulator, the analysis and the dashboard still need
@@ -66,8 +66,8 @@ The spec asks for an assignment service with a log in Postgres and a cache in Re
   right away (`GET /assignments/{experiment_id}/{user_id}`).
 - **The demo's users are not in the log.** The simulator assigns them directly in the
   warehouse, with the same hash.
-- **Two parts of the spec are left out.** Assignments are not published to Kafka. They
+- **One part of the spec is left out.** Assignments are not published to Kafka. They
   reach the warehouse by copying, and writing to two systems would need an outbox table
-  so that neither can miss one. Targeting rules can be evaluated (`eligibility.py`), but
-  experiments have nowhere to store them yet.
+  so that neither can miss one.
+- **Who can take part** was added later, see [ADR-017](ADR-017-targeting-rules.md).
 - There is no login. The service, Postgres and Redis listen on this computer only.

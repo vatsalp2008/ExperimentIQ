@@ -9,5 +9,6 @@ select
     traffic_split,
     start_date,
     end_date,
-    status
+    status,
+    targeting
 from {{ source('raw', 'experiments') }}

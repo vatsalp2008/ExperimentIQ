@@ -184,6 +184,23 @@ def test_writing_adds_what_an_older_warehouse_lacks(small_warehouse):
     assert rows == [("new", None, 800.0), ("old", 5.0, None)]
 
 
+def test_experiments_from_before_there_were_rules_are_open_to_everybody(warehouse_copy):
+    from api.main import app
+
+    client = TestClient(app)
+    before = client.get("/experiments/exp_001").json(), client.get(
+        "/registry/experiments/exp_001/versions").json()
+    with duckdb.connect(str(warehouse_copy)) as con:
+        for table in ("experiments", "experiment_versions"):
+            con.execute(f"alter table raw.{table} drop column targeting")
+    assert client.get("/experiments").status_code == 503
+    with db.exclusive(warehouse_copy):
+        pass                                            # what `make dbt-build` does first
+    assert before == (client.get("/experiments/exp_001").json(), client.get(
+        "/registry/experiments/exp_001/versions").json())
+    assert set(before[0]["targeting"].values()) == {None}
+
+
 def test_a_warehouse_from_before_page_loads_were_recorded_keeps_working(warehouse_copy, tmp_path):
     """Building adds what the raw layer lacks. Old events then have no load times, which
     the readout says, and everything else stays as it was."""

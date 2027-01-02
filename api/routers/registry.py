@@ -4,11 +4,14 @@ what variant a given user is in.
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 
 from api.schemas import (
     AssignmentLookup, ExperimentVersion, UserAssignments, VersionPublish,
 )
+from assignment_service.eligibility import Eligibility, Targeting, UserAttributes
 from assignment_service.hasher import assign_variant, bucket
 from db import read_conn
 from registry import CONFIG_FIELDS, experiment_change, record_version
@@ -21,6 +24,7 @@ _VERSION_COLS = f"experiment_id, version, {', '.join(CONFIG_FIELDS)}, config_has
 def _to_version(row: tuple) -> ExperimentVersion:
     fields = dict(zip(ExperimentVersion.model_fields, row, strict=True))
     fields["guardrail_metrics"] = list(fields["guardrail_metrics"] or [])
+    fields["targeting"] = Targeting.from_json(fields["targeting"])
     return ExperimentVersion(**fields)
 
 
@@ -61,6 +65,8 @@ def publish_version(experiment_id: str, payload: VersionPublish):
     """Publish a new version: apply the changed fields to the current definition and
     append it to the history. A change that changes nothing is rejected."""
     changes = payload.model_dump(exclude_none=True)
+    if payload.targeting is not None:
+        changes["targeting"] = payload.targeting.to_json()
     with experiment_change(experiment_id) as con:
         exists = con.execute(
             "select 1 from raw.experiments where experiment_id = ?", [experiment_id]
@@ -81,26 +87,39 @@ def publish_version(experiment_id: str, payload: VersionPublish):
 # --- Assignment lookup -------------------------------------------------------
 def _look_up(user_id: str, where: str, value: str) -> list[AssignmentLookup]:
     """The variant a user was given. Somebody who has none yet gets the variant the
-    hash would pick now. For an assigned user the hash proves nothing: it would say
-    something else after the traffic split has changed."""
+    hash would pick now, if the targeting rules let them in. For an assigned user the
+    hash proves nothing: it would say something else after the traffic split has
+    changed."""
     with read_conn() as con:
         rows = con.execute(
-            "select e.experiment_id, e.traffic_split, "
-            "       arg_min(a.variant, a.assigned_at), min(a.assigned_at) "
+            "select e.experiment_id, e.traffic_split, e.targeting, "
+            "       arg_min(a.variant, a.assigned_at), min(a.assigned_at), "
+            "       arg_min(a.eligibility, a.assigned_at) "
             "from raw.experiments e left join raw.assignments a "
             "  on a.experiment_id = e.experiment_id and a.user_id = ? "
             f"where {where} = ? group by all order by 1",
             [user_id, value],
         ).fetchall()
-    return [
-        AssignmentLookup(
-            experiment_id=experiment_id, user_id=user_id,
-            variant=variant or assign_variant(experiment_id, user_id, split),
-            assigned_at=assigned_at, bucket=round(bucket(experiment_id, user_id), 6),
-            traffic_split=split, eligible=True,
+        known = con.execute(
+            "select country, device_type, account_age_days from raw.user_covariates "
+            "where user_id = ? limit 1", [user_id],
+        ).fetchone()
+    user = UserAttributes(**dict(zip(UserAttributes.model_fields, known or ())))
+
+    def look_up(experiment_id, split, rules, variant, assigned_at, eligibility):
+        if variant:
+            check = Eligibility(True, json.loads(eligibility or "{}"))
+        else:
+            check = Targeting.from_json(rules).evaluate(user)
+            if check.eligible is not False:
+                variant = assign_variant(experiment_id, user_id, split)
+        return AssignmentLookup(
+            experiment_id=experiment_id, user_id=user_id, eligible=check.eligible,
+            because=check.because, variant=variant, assigned_at=assigned_at,
+            bucket=round(bucket(experiment_id, user_id), 6), traffic_split=split,
         )
-        for experiment_id, split, variant, assigned_at in rows
-    ]
+
+    return [look_up(*row) for row in rows]
 
 
 @router.get("/assign/{experiment_id}/{user_id}", response_model=AssignmentLookup)

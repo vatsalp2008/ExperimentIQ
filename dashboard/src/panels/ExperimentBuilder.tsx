@@ -5,6 +5,7 @@ import {
 import { useStore } from "../lib/store";
 import { GenerateData } from "../components/GenerateData";
 import { Badge, Button, Card, Empty, Field } from "../components/ui";
+import { NO_RULES, describeReasons, describeRules, toTargeting } from "../lib/targeting";
 import { COLORS, inputProps, variantColor } from "../lib/theme";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -70,6 +71,9 @@ function ExperimentList({ metrics }: { metrics: MetricInfo[] }) {
               {e.experiment_id} · {label(e.primary_metric)} ·{" "}
               {e.assigned_users ? `${e.assigned_users.toLocaleString()} users` : "no data yet"}
             </div>
+            {describeRules(e.targeting) && (
+              <div className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>{describeRules(e.targeting)}</div>
+            )}
             <div className="mt-2 flex gap-1.5">
               {(["start", "stop", "archive"] as const).map((a) => (
                 <button
@@ -94,9 +98,30 @@ const NEW_EXPERIMENT = {
   primary_metric: "purchase_rate", guardrail_metrics: [] as string[], min_effect: 0.1,
 };
 
+function Checkboxes({ options, chosen, onChange }: {
+  options: { name: string; label: string; description?: string }[];
+  chosen: string[];
+  onChange: (chosen: string[]) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+      {options.map(({ name, label, description }) => (
+        <label key={name} className="inline-flex items-center gap-1.5" title={description}>
+          <input type="checkbox" checked={chosen.includes(name)}
+            onChange={(e) => onChange(e.target.checked ? [...chosen, name] : chosen.filter((c) => c !== name))} />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+const DEVICES = ["mobile", "desktop", "tablet"].map((name) => ({ name, label: name }));
+
 function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
   const { refreshExperiments, select, selectedId } = useStore();
   const [form, setForm] = useState(NEW_EXPERIMENT);
+  const [rules, setRules] = useState(NO_RULES);
   const [created, setCreated] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,11 +130,12 @@ function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
   async function submit() {
     setError(null);
     try {
-      const { experiment_id } = await api.createExperiment(form);
+      const { experiment_id } = await api.createExperiment({ ...form, targeting: toTargeting(rules) });
       await refreshExperiments();
       await select(experiment_id);
       setCreated(experiment_id);
       setForm(NEW_EXPERIMENT);
+      setRules(NO_RULES);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -151,20 +177,26 @@ function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
 
         <fieldset className="text-xs" style={{ color: "var(--text-secondary)" }}>
           <legend className="mb-1">Guardrails: metrics that must not get worse</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {metrics.filter((m) => m.name !== form.primary_metric).map((m) => (
-              <label key={m.name} className="inline-flex items-center gap-1.5" title={m.description}>
-                <input type="checkbox" checked={form.guardrail_metrics.includes(m.name)}
-                  onChange={(e) => setForm({
-                    ...form,
-                    guardrail_metrics: e.target.checked
-                      ? [...form.guardrail_metrics, m.name]
-                      : form.guardrail_metrics.filter((g) => g !== m.name),
-                  })} />
-                {m.label}
-              </label>
-            ))}
+          <Checkboxes options={metrics.filter((m) => m.name !== form.primary_metric)}
+            chosen={form.guardrail_metrics}
+            onChange={(guardrail_metrics) => setForm({ ...form, guardrail_metrics })} />
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2 rounded-lg border p-3 text-xs"
+          style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}>
+          <legend className="px-1">Who can take part? Leave empty for everybody</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Countries" hint="Two-letter codes">
+              <input {...inputProps} placeholder="US, CA" value={rules.countries}
+                onChange={(e) => setRules({ ...rules, countries: e.target.value })} />
+            </Field>
+            <Field label="Account age, at most (days)" hint="0: new users only">
+              <input {...inputProps} type="number" min={0} value={rules.days}
+                onChange={(e) => setRules({ ...rules, days: e.target.value })} />
+            </Field>
           </div>
+          <Checkboxes options={DEVICES} chosen={rules.devices}
+            onChange={(devices) => setRules({ ...rules, devices })} />
         </fieldset>
 
         <Field label={<>Traffic to treatment: {Math.round(form.traffic_split * 100)}%</>}>
@@ -245,7 +277,7 @@ function AssignmentLookup() {
   }
 
   return (
-    <Card title="Assignment lookup" subtitle="Which variant is a user in? For somebody new: which one would they get?">
+    <Card title="Assignment lookup" subtitle="Which variant is a user in? For somebody new: can they take part, and which one would they get?">
       <div className="flex gap-2">
         <input {...inputProps} aria-label="User id" value={userId} onChange={(e) => setUserId(e.target.value)} />
         <Button onClick={lookup}>Look up</Button>
@@ -266,9 +298,17 @@ function AssignmentLookup() {
           <tbody>
             {rows.map((a) => (
               <tr key={a.experiment_id}>
-                <td className="py-1" style={{ color: "var(--text-primary)" }}>{a.experiment_id}</td>
-                <td className="py-1"><Badge color={variantColor(a.variant)}>{a.variant}</Badge></td>
-                <td className="py-1 tabular" style={{ color: "var(--text-secondary)" }}>{a.assigned_at?.slice(0, 10) ?? "not yet"}</td>
+                <td className="py-1 pr-3" style={{ color: "var(--text-primary)" }}>
+                  {a.experiment_id}
+                  <div className="text-xs" style={{ color: "var(--text-muted)" }}>{describeReasons(a.because)}</div>
+                </td>
+                <td className="whitespace-nowrap py-1 pr-3" style={{ color: "var(--text-secondary)" }}>
+                  {a.variant ? <Badge color={variantColor(a.variant)}>{a.variant}</Badge> : "not eligible"}
+                  {a.eligible === null && " if eligible"}
+                </td>
+                <td className="whitespace-nowrap py-1 pr-3 tabular" style={{ color: "var(--text-secondary)" }}>
+                  {a.assigned_at?.slice(0, 10) ?? (a.variant ? "not yet" : "—")}
+                </td>
                 <td className="py-1 text-right tabular" style={{ color: "var(--text-secondary)" }}>{a.bucket.toFixed(4)}</td>
               </tr>
             ))}

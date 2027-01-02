@@ -4,8 +4,8 @@
     make assignments    # http://localhost:8001/docs
 
 Ask before showing the user anything. The first request decides, and every later one
-gets the same answer. After any error, show the control version: nothing was written
-down, so the user is not part of the experiment.
+gets the same answer. After any error, and for anybody who is not eligible, show the
+control version: nothing was written down, so the user is not part of the experiment.
 """
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
 
+import duckdb
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 
 from assignment_service import settings
+from assignment_service.eligibility import UserAttributes
 from assignment_service.log import AssignmentLog, LogUnavailable
 from assignment_service.models import Variant
-from db import WarehouseUnavailable
+from db import OUTDATED, WarehouseUnavailable
 
 
 @asynccontextmanager
@@ -44,7 +46,8 @@ Log = Annotated[AssignmentLog, Depends(_open_log)]
 Id = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,128}$")]
 
 
-class AssignmentRequest(BaseModel):
+class AssignmentRequest(UserAttributes):
+    """The attributes are only needed if the experiment's targeting rules ask for them."""
     experiment_id: Id
     user_id: Id
 
@@ -52,8 +55,10 @@ class AssignmentRequest(BaseModel):
 class AssignmentOut(BaseModel):
     experiment_id: str
     user_id: str
-    variant: Variant
-    assigned_at: datetime
+    eligible: bool = True
+    variant: Variant | None             # None: not eligible, so show the control version
+    assigned_at: datetime | None
+    eligibility: dict                   # the attributes that made the user eligible, or not
 
 
 @app.post("/assignments", response_model=AssignmentOut, responses={201: {"model": AssignmentOut}})
@@ -64,7 +69,23 @@ def assign(req: AssignmentRequest, response: Response, log: Log):
         raise HTTPException(status_code=404, detail="experiment not found")
     if found.status != "running":
         raise HTTPException(status_code=409, detail=f"the experiment is {found.status}, not running")
-    assignment, is_new = log.assign(req.experiment_id, req.user_id, found.traffic_split)
+    # Whoever has a group keeps it, also when they or the rules have changed.
+    if known := log.find(req.experiment_id, req.user_id):       # nearly always
+        return known
+    check = found.targeting.evaluate(req)
+    if check.eligible is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"this experiment's targeting rules also need: {', '.join(check.because)}",
+        )
+    if not check.eligible:
+        return AssignmentOut(
+            experiment_id=req.experiment_id, user_id=req.user_id, eligible=False,
+            variant=None, assigned_at=None, eligibility=check.because,
+        )
+    assignment, is_new = log.assign(
+        req.experiment_id, req.user_id, found.traffic_split, check.because
+    )
     if is_new:
         response.status_code = 201
     return assignment
@@ -89,3 +110,8 @@ def health(log: Log):
 @app.exception_handler(WarehouseUnavailable)
 def unavailable(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(error)})
+
+
+@app.exception_handler(duckdb.BinderException)
+def warehouse_outdated(_: Request, error: duckdb.Error) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": OUTDATED})

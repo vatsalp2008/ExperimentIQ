@@ -1,4 +1,6 @@
 // Typed client for the ExperimentIQ FastAPI backend.
+import type { Reasons, Targeting } from "./targeting";
+
 export const API_BASE =
   import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 export const WS_BASE = API_BASE.replace(/^http/, "ws");
@@ -14,6 +16,7 @@ export interface Experiment {
   start_date?: string | null;
   end_date?: string | null;
   status: string;
+  targeting: Targeting;
   assigned_users: number; // 0: nothing to analyse yet
 }
 
@@ -251,11 +254,12 @@ export interface Interference {
 export interface AssignmentLookup {
   experiment_id: string;
   user_id: string;
-  variant: string;
+  eligible: boolean | null; // null: it depends on something we don't know about them
+  because: Reasons;
+  variant: string | null; // null: not eligible
   assigned_at: string | null; // null: not assigned yet, this is what they would get
   bucket: number;
   traffic_split: number;
-  eligible: boolean;
 }
 
 export interface RegistryExperiment {

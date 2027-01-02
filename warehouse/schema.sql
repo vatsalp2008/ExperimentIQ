@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS raw.experiments (
     min_effect        DOUBLE,   -- smallest relative change worth detecting (0.10 = 10%)
     start_date        TIMESTAMP,
     end_date          TIMESTAMP,
-    status            VARCHAR   -- 'draft','running','stopped','shipped','rolled_back','archived'
+    status            VARCHAR,  -- 'draft','running','stopped','shipped','rolled_back','archived'
+    targeting         JSON      -- who can take part (assignment_service/eligibility.py); NULL: everybody
 );
 
 -- Pre-experiment covariate data (for CUPED).
@@ -74,10 +75,13 @@ CREATE TABLE IF NOT EXISTS raw.experiment_versions (
     min_effect        DOUBLE,
     status            VARCHAR,
     config_hash       VARCHAR,     -- md5 of the config; unchanged config = same hash
-    created_at        TIMESTAMP
+    created_at        TIMESTAMP,
+    targeting         JSON
 );
 
 -- What is newer than the first warehouses. Every program that writes runs this file
 -- first (see db.py), so an older warehouse gets these columns without losing its data.
 ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS load_time_ms DOUBLE;
 ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS is_error BOOLEAN;
+ALTER TABLE raw.experiments ADD COLUMN IF NOT EXISTS targeting JSON;
+ALTER TABLE raw.experiment_versions ADD COLUMN IF NOT EXISTS targeting JSON;

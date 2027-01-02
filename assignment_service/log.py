@@ -15,6 +15,7 @@ from contextlib import contextmanager
 
 import psycopg
 from psycopg.rows import class_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from assignment_service.hasher import assign_variant
@@ -29,9 +30,12 @@ create table if not exists assignments (
     variant       text        not null check (variant in ('control', 'treatment')),
     assigned_at   timestamptz not null default now(),
     primary key (experiment_id, user_id)
-)
+);
+-- Before there were targeting rules, everybody could take part.
+alter table assignments add column if not exists
+    eligibility   jsonb       not null default '{"all_users": true}'
 """
-_COLUMNS = "assignment_id::text, experiment_id, user_id, variant, assigned_at"
+_COLUMNS = "assignment_id::text, experiment_id, user_id, variant, assigned_at, eligibility"
 _START_TIMEOUT_S = 5
 
 
@@ -79,16 +83,16 @@ class AssignmentLog:
             ).fetchone()
 
     def assign(
-        self, experiment_id: str, user_id: str, traffic_split: float
+        self, experiment_id: str, user_id: str, traffic_split: float, eligibility: dict
     ) -> tuple[Assignment, bool]:
-        """The user's assignment, and whether this call made it."""
-        if known := self.find(experiment_id, user_id):      # nearly always
-            return known, False
+        """Write down a new user, and why they can take part. Returns the user's
+        assignment, and whether this call made it."""
         with self._connection() as con:
             made = con.execute(
-                "insert into assignments (experiment_id, user_id, variant) values (%s, %s, %s) "
-                f"on conflict do nothing returning {_COLUMNS}",
-                [experiment_id, user_id, assign_variant(experiment_id, user_id, traffic_split)],
+                "insert into assignments (experiment_id, user_id, variant, eligibility) "
+                f"values (%s, %s, %s, %s) on conflict do nothing returning {_COLUMNS}",
+                [experiment_id, user_id, assign_variant(experiment_id, user_id, traffic_split),
+                 Jsonb(eligibility)],
             ).fetchone()
         if made:
             return made, True

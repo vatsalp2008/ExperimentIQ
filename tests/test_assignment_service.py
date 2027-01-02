@@ -2,12 +2,14 @@
 
 Needs Postgres and Redis, both started by `make up`.
 """
+import random
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+import duckdb
 import psycopg
 import pytest
 import redis
@@ -23,6 +25,7 @@ from assignment_service.log import AssignmentLog, LogUnavailable
 from config import POSTGRES_URL
 
 NOTHING_THERE = "127.0.0.1:1"
+EVERYBODY = {"all_users": True}
 
 
 @pytest.fixture
@@ -38,18 +41,31 @@ def service(postgres, redis_server, warehouse_copy):
         yield client
 
 
-@pytest.fixture
-def experiment(api):
+def _start_experiment(api, **fields):
     """A running 50/50 experiment with an id of its own, so that nobody else has its
     settings in the cache."""
     eid = f"assign_{uuid.uuid4().hex[:8]}"
-    assert api.post("/experiments", json={"experiment_id": eid, "name": "T"}).status_code == 201
+    r = api.post("/experiments", json={"experiment_id": eid, "name": "T", **fields})
+    assert r.status_code == 201, r.text
     assert api.post(f"/experiments/{eid}/start").status_code == 200
     return eid
 
 
-def _ask(service, experiment_id, user_id):
-    return service.post("/assignments", json={"experiment_id": experiment_id, "user_id": user_id})
+@pytest.fixture
+def experiment(api):
+    return _start_experiment(api)
+
+
+@pytest.fixture
+def new_in_the_us(api):
+    """An experiment for US users whose account is at most a week old."""
+    return _start_experiment(api, targeting={"countries": ["US"], "max_account_age_days": 7})
+
+
+def _ask(service, experiment_id, user_id, **attributes):
+    return service.post(
+        "/assignments", json={"experiment_id": experiment_id, "user_id": user_id, **attributes}
+    )
 
 
 def _end_pause(experiment_id):
@@ -62,6 +78,7 @@ def test_the_first_answer_is_kept(service, experiment):
     first, again = (_ask(service, experiment, "alice") for _ in range(2))
     assert (first.status_code, again.status_code) == (201, 200)
     assert first.json()["variant"] == assign_variant(experiment, "alice", 0.5)
+    assert first.json()["eligible"] is True and first.json()["eligibility"] == EVERYBODY
     assert again.json() == first.json()
     assert service.get(f"/assignments/{experiment}/alice").json() == first.json()
     assert service.get(f"/assignments/{experiment}/bob").status_code == 404
@@ -101,17 +118,12 @@ def test_simultaneous_requests_get_the_same_answer(service, experiment, monkeypa
         assert len(log.all()) == 1
 
 
-def test_the_slower_of_two_requests_gets_the_answer_of_the_faster(postgres, monkeypatch):
+def test_the_slower_of_two_requests_gets_the_answer_of_the_faster(postgres):
     with AssignmentLog() as log, AssignmentLog() as other:
-        find = log.find
-
-        def too_early(*user):       # sees nobody, and then the other request comes in
-            monkeypatch.setattr(log, "find", find)
-            other.assign(*user, traffic_split=1.0)
-
-        monkeypatch.setattr(log, "find", too_early)
-        assignment, is_new = log.assign("exp", "alice", traffic_split=0.0)
+        other.assign("exp", "alice", traffic_split=1.0, eligibility={"country": "US"})
+        assignment, is_new = log.assign("exp", "alice", traffic_split=0.0, eligibility=EVERYBODY)
     assert assignment.variant == "treatment" and not is_new
+    assert assignment.eligibility == {"country": "US"}
 
 
 def test_the_database_refuses_a_second_group(postgres):
@@ -140,6 +152,89 @@ def test_only_a_running_experiment_takes_users(service, api, experiment):
 @pytest.mark.parametrize("bad_id", ["", "x" * 129, "zero\x00byte", "line\nbreak"])
 def test_ids_the_log_cannot_store_are_refused(service, experiment, bad_id):
     assert _ask(service, experiment, bad_id).status_code == 422
+
+
+# --- Targeting rules ----------------------------------------------------------
+def test_somebody_outside_the_rules_gets_no_group_and_is_not_stored(service, new_in_the_us):
+    inside = _ask(service, new_in_the_us, "alice", country="us", account_age_days=7)
+    assert inside.status_code == 201 and inside.json()["eligible"] is True
+    assert inside.json()["eligibility"] == {"country": "US", "account_age_days": 7}
+
+    outside = _ask(service, new_in_the_us, "bob", country="FR", account_age_days=7)
+    assert outside.status_code == 200
+    assert outside.json() == {
+        "experiment_id": new_in_the_us, "user_id": "bob", "eligible": False, "variant": None,
+        "assigned_at": None, "eligibility": {"country": "FR"},
+    }
+    assert service.get(f"/assignments/{new_in_the_us}/bob").status_code == 404
+    with AssignmentLog() as log:
+        assert [a.user_id for a in log.all()] == ["alice"]
+
+
+def test_an_attribute_that_is_missing_is_named(service, new_in_the_us):
+    """Saying "not eligible" would hide the mistake, and nobody would ever take part."""
+    for attributes, missing in (({}, "country, account_age_days"), ({"country": "US"}, "account_age_days")):
+        r = _ask(service, new_in_the_us, "alice", **attributes)
+        assert r.status_code == 422
+        assert r.json()["detail"] == f"this experiment's targeting rules also need: {missing}"
+    assert _ask(service, new_in_the_us, "alice", country="US", account_age_days=-1).status_code == 422
+    assert service.get(f"/assignments/{new_in_the_us}/alice").status_code == 404
+
+
+def test_whoever_has_a_group_keeps_it(service, api, new_in_the_us):
+    """Also once their account is older, they have moved, or the rules have changed."""
+    _end_pause(new_in_the_us)
+    first = _ask(service, new_in_the_us, "alice", country="US", account_age_days=7).json()
+    for attributes in ({"country": "US", "account_age_days": 8}, {"country": "FR"}, {}):
+        assert _ask(service, new_in_the_us, "alice", **attributes).json() == first
+
+    versions = f"/registry/experiments/{new_in_the_us}/versions"
+    assert api.post(versions, json={"targeting": {"countries": ["FR"]}}).status_code == 201
+    assert _ask(service, new_in_the_us, "alice", country="US").json() == first
+    # For everybody new, the new rules count at once: the cached ones are gone.
+    assert _ask(service, new_in_the_us, "bob", country="US").json()["eligible"] is False
+    assert _ask(service, new_in_the_us, "bob", country="FR").status_code == 201
+    assert api.post(versions, json={"targeting": {}}).status_code == 201
+    assert _ask(service, new_in_the_us, "carol").json()["eligibility"] == EVERYBODY
+
+
+def test_many_requests_at_once_store_nobody_outside_the_rules(service, new_in_the_us):
+    countries = {f"user_{i}": "US" if i % 3 else "FR" for i in range(60)}
+    requests = 4 * list(countries)
+    random.Random(1).shuffle(requests)
+    with ThreadPoolExecutor(20) as pool:
+        answers = list(pool.map(
+            lambda u: _ask(service, new_in_the_us, u, country=countries[u], account_age_days=0),
+            requests,
+        ))
+    inside = {u for u, country in countries.items() if country == "US"}
+    assert sorted(a.status_code for a in answers) == [200] * 200 + [201] * 40
+    assert {a.json()["user_id"] for a in answers if a.json()["eligible"]} == inside
+    with AssignmentLog() as log:
+        stored = {a.user_id: a.variant for a in log.all()}
+    assert set(stored) == inside
+    assert all(a.json()["variant"] == stored.get(a.json()["user_id"]) for a in answers)
+
+
+def test_a_log_from_before_there_were_rules_goes_on(postgres):
+    with psycopg.connect(POSTGRES_URL) as con:
+        con.execute(
+            "create table assignments (assignment_id uuid not null default gen_random_uuid(), "
+            "experiment_id text not null, user_id text not null, variant text not null, "
+            "assigned_at timestamptz not null default now(), primary key (experiment_id, user_id))"
+        )
+        con.execute("insert into assignments (experiment_id, user_id, variant) "
+                    "values ('exp', 'alice', 'control')")
+    with AssignmentLog() as log:
+        assert log.find("exp", "alice").eligibility == EVERYBODY
+        assert log.assign("exp", "bob", 0.5, {"country": "US"})[0].eligibility == {"country": "US"}
+
+
+def test_a_warehouse_from_before_there_were_rules_is_explained(service, experiment, warehouse_copy):
+    with duckdb.connect(str(warehouse_copy)) as con:
+        con.execute("alter table raw.experiments drop column targeting")
+    r = _ask(service, experiment, "alice")
+    assert r.status_code == 503 and "make dbt-build" in r.json()["detail"]
 
 
 # --- Settings in Redis --------------------------------------------------------
@@ -216,7 +311,7 @@ def test_the_log_reaches_the_warehouse_exactly_once(service, api, experiment):
     assert sync.copy_to_warehouse() == 0            # nobody has been assigned yet
     answers = [_ask(service, experiment, u).json() for u in ("alice", "bob")]
     with AssignmentLog() as log:
-        log.assign("deleted_experiment", "alice", 0.5)
+        log.assign("deleted_experiment", "alice", 0.5, EVERYBODY)
     assert sync.copy_to_warehouse() == 2
     answers.append(_ask(service, experiment, "carol").json())
     result = CliRunner().invoke(cli.app, ["sync-assignments"])
@@ -234,3 +329,11 @@ def test_the_log_reaches_the_warehouse_exactly_once(service, api, experiment):
         for a, t in zip(answers, utc, strict=True)
     ]
     assert api.get(f"/experiments/{experiment}").json()["assigned_users"] == 3
+
+
+def test_why_somebody_takes_part_reaches_the_warehouse(service, api, new_in_the_us):
+    _ask(service, new_in_the_us, "alice", country="US", account_age_days=3)
+    assert sync.copy_to_warehouse() == 1
+    found = api.get(f"/assign/{new_in_the_us}/alice").json()
+    assert found["eligible"] is True and found["assigned_at"] is not None
+    assert found["because"] == {"country": "US", "account_age_days": 3}

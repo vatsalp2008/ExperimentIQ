@@ -24,6 +24,13 @@ from config import DUCKDB_PATH, ROOT
 # of the file. Inside this process the lock below does the waiting, without a limit.
 OTHER_PROCESS_TIMEOUT_S = 15.0
 
+# What to say when a table or column is missing that the code needs: the code is newer
+# than the warehouse, for example after a `git pull`.
+OUTDATED = (
+    "The warehouse was built by an older version of this project. Update it with "
+    "`make dbt-build`. If that is not enough, `make demo` creates a new one."
+)
+
 # "Read-only" in DuckDB protects the database and nothing else: SQL could still read any
 # file on this computer, or write one with COPY. This closes that, and SQL cannot undo it.
 # It has to be passed when connecting. All connections of a process share the setting,

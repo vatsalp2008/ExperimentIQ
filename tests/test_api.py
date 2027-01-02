@@ -105,6 +105,35 @@ def test_a_failed_publish_changes_nothing(client):
     assert client.get("/experiments/exp_001").json() == before
 
 
+def test_targeting_rules_are_part_of_every_version(client):
+    eid = f"test_{uuid.uuid4().hex[:8]}"
+    rules = {"countries": ["us", "CA"], "devices": None, "max_account_age_days": 0}
+    created = client.post("/experiments", json={"experiment_id": eid, "name": "T", "targeting": rules})
+    assert created.status_code == 201
+    assert created.json()["targeting"] == {**rules, "countries": ["CA", "US"]}
+
+    versions = f"/registry/experiments/{eid}/versions"
+    same = {"countries": ["CA", "US", "US"], "max_account_age_days": 0}
+    assert client.post(versions, json={"targeting": same}).status_code == 409   # nothing new
+    assert client.post(versions, json={"traffic_split": 0.3}).status_code == 201
+    assert client.post(versions, json={"targeting": {}}).status_code == 201     # everybody
+    everybody = {"countries": None, "devices": None, "max_account_age_days": None}
+    assert [v["targeting"] for v in client.get(versions).json()] == [
+        created.json()["targeting"]] * 2 + [everybody]
+    assert client.get(f"/experiments/{eid}").json()["targeting"] == everybody
+    # An experiment that never had rules has nothing to remove.
+    demo = "/registry/experiments/exp_001/versions"
+    assert client.post(demo, json={"targeting": {}}).status_code == 409
+
+
+def test_rules_that_make_no_sense_are_refused(client):
+    for bad, why in (({"countries": ["USA"]}, "is no country code"), ({"country": ["US"]}, "Extra")):
+        for url in ("/experiments", "/registry/experiments/exp_001/versions"):
+            r = client.post(url, json={"experiment_id": "x", "name": "T", "targeting": bad})
+            assert r.status_code == 422 and why in r.text
+    assert client.get("/experiments/x").status_code == 404
+
+
 def test_results(client):
     r = client.get("/results/exp_001")
     assert r.status_code == 200
@@ -364,6 +393,25 @@ def test_the_lookup_says_what_an_assigned_user_really_got(client, warehouse_copy
     assert assigned["variant"] == "treatment" and assigned["assigned_at"] == "2026-06-01T00:00:00"
     assert not_yet["variant"] == "control" and not_yet["assigned_at"] is None
     assert assigned in client.get(f"/users/{moved}/assignments").json()["assignments"]
+
+
+def test_the_lookup_says_who_could_take_part(client, warehouse_copy):
+    """Somebody new gets the group the hash would pick, but only if the rules let them in."""
+    with db.write_conn() as con:
+        con.execute("insert into raw.user_covariates by name select unnest(['ann', 'bob']) as "
+                    "user_id, unnest(['US', 'FR']) as country, 'mobile' as device_type")
+    rules = {"countries": ["US"], "devices": ["mobile"]}
+    client.post("/experiments", json={"experiment_id": "us_only", "name": "T", "targeting": rules})
+    ann, bob, unknown = (client.get(f"/assign/us_only/{u}").json() for u in ("ann", "bob", "carl"))
+    assert (ann["eligible"], ann["because"]) == (True, {"country": "US", "device_type": "mobile"})
+    assert (bob["eligible"], bob["because"], bob["variant"]) == (False, {"country": "FR"}, None)
+    assert (unknown["eligible"], unknown["because"]) == (None, {"country": None, "device_type": None})
+    assert ann["variant"] and unknown["variant"] and not ann["assigned_at"]
+    # Who has a group already is in, whatever the rules say today.
+    client.post("/registry/experiments/exp_001/versions", json={"targeting": {"countries": ["JP"]}})
+    assigned = client.get("/assign/exp_001/user_0000042").json()
+    assert assigned["eligible"] is True and assigned["because"] == {"all_users": True}
+    assert assigned["variant"] and assigned["assigned_at"]
 
 
 def test_live_metrics_ws(client):

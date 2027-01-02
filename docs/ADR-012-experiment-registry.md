@@ -32,8 +32,7 @@ Expose an **experiment registry** over the API:
   publishing takes a short write connection.
 
 ## Consequences
-- The registry is intentionally lightweight: no auth/RBAC, no per-experiment
-  targeting-rule storage (eligibility is evaluated trivially-true here since the
-  demo experiment has no stored rules). Those are natural follow-ups.
+- The registry is intentionally lightweight: no auth/RBAC. Targeting rules were missing
+  at first; since [ADR-017](ADR-017-targeting-rules.md) they are part of every version.
 - Publishing mutates the persistent DuckDB, so tests are written to be
   state-robust rather than assuming a pristine version history.

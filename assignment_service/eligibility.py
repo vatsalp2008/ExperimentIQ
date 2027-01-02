@@ -1,50 +1,81 @@
-"""Experiment eligibility rules.
+"""Targeting rules: who can take part in an experiment?
 
-A user is assigned only if they satisfy the experiment's targeting rules.
-Recording *why* a user was eligible (the returned dict) is important for
-debugging assignment and for later SRM investigations.
+A user has to satisfy all of them. What decided it is kept with the assignment, because
+"why is this user in here?" is the first question when the groups look wrong.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import re
+from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from assignment_service.models import Device
 
 
-@dataclass
-class EligibilityRules:
-    """Targeting rules for an experiment. All rules are AND-ed together."""
+def _country_code(text: str) -> str:
+    code = text.strip().upper()
+    if not re.fullmatch("[A-Z]{2}", code):
+        raise ValueError(f"'{text}' is no country code; use two letters, such as US")
+    return code
 
-    countries: list[str] | None = None        # allow-list of country codes
-    devices: list[str] | None = None           # allow-list of device types
-    new_users_only: bool = False               # account_age_days must be 0
-    max_account_age_days: int | None = None    # e.g. onboarding experiments
 
-    def evaluate(self, user: "UserContext") -> "EligibilityResult":
-        reasons: dict[str, bool] = {}
+def _each_once(values: list[str] | None) -> list[str] | None:
+    """In alphabetical order, so that the same rules always look the same."""
+    return values and sorted(set(values))
 
+
+class UserAttributes(BaseModel):
+    """What rules can ask about a user. None: unknown."""
+    country: Annotated[str, AfterValidator(lambda s: s.strip().upper())] | None = None
+    device_type: Annotated[str, AfterValidator(lambda s: s.strip().lower())] | None = None
+    account_age_days: int | None = Field(default=None, ge=0)
+
+
+@dataclass(frozen=True)
+class Eligibility:
+    eligible: bool | None                       # None: it depends on something unknown
+    because: dict[str, str | int | bool | None]     # the user's attributes that decide it
+
+
+class Targeting(BaseModel):
+    """The rules of one experiment. None: no limit."""
+    # A misspelled rule has to be an error. Ignoring it would let everybody in.
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    countries: Annotated[
+        list[Annotated[str, AfterValidator(_country_code)]] | None, AfterValidator(_each_once)
+    ] = Field(default=None, min_length=1)
+    devices: Annotated[list[Device] | None, AfterValidator(_each_once)] = Field(
+        default=None, min_length=1)
+    max_account_age_days: int | None = Field(default=None, ge=0)     # 0: new users only
+
+    def evaluate(self, user: UserAttributes) -> Eligibility:
+        """One broken rule is enough to say no, even if other attributes are unknown."""
+        fits = {}
         if self.countries is not None:
-            reasons["country_ok"] = user.country in self.countries
+            fits["country"] = user.country in self.countries
         if self.devices is not None:
-            reasons["device_ok"] = user.device_type in self.devices
-        if self.new_users_only:
-            reasons["is_new_user"] = user.account_age_days == 0
+            fits["device_type"] = user.device_type in self.devices
         if self.max_account_age_days is not None:
-            reasons["within_max_age"] = user.account_age_days <= self.max_account_age_days
+            fits["account_age_days"] = (user.account_age_days or 0) <= self.max_account_age_days
 
-        eligible = all(reasons.values()) if reasons else True
-        return EligibilityResult(eligible=eligible, reasons=reasons)
+        asked = {name: getattr(user, name) for name in fits}
+        unknown = {name: None for name, value in asked.items() if value is None}
+        broken = {name: asked[name] for name, ok in fits.items() if not ok and name not in unknown}
+        if broken:
+            return Eligibility(False, broken)
+        if unknown:
+            return Eligibility(None, unknown)
+        return Eligibility(True, asked or {"all_users": True})
 
+    def to_json(self) -> str | None:
+        """For the warehouse, where no rules are NULL."""
+        rules = self.model_dump(exclude_none=True)
+        return json.dumps(rules, sort_keys=True) if rules else None
 
-@dataclass
-class UserContext:
-    """Minimal user attributes needed to evaluate eligibility."""
-
-    user_id: str
-    country: str
-    device_type: str
-    account_age_days: int
-
-
-@dataclass
-class EligibilityResult:
-    eligible: bool
-    reasons: dict[str, bool] = field(default_factory=dict)
+    @classmethod
+    def from_json(cls, text: str | None) -> Targeting:
+        return cls.model_validate_json(text) if text else cls()

@@ -24,7 +24,7 @@ def copy_to_warehouse() -> int:
         )
     # The warehouse keeps times in UTC without a zone, like the simulator.
     logged["assigned_at"] = pd.to_datetime(logged["assigned_at"], utc=True).dt.tz_localize(None)
-    logged["eligibility"] = json.dumps({"all_users": True})
+    logged["eligibility"] = logged["eligibility"].map(json.dumps)
     with db.write_conn() as con:
         missing = con.execute(
             "select * from logged semi join raw.experiments using (experiment_id) "

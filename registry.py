@@ -18,10 +18,10 @@ import duckdb
 import db
 from assignment_service import settings
 
-# The fields that make up a definition, in raw.experiment_versions order.
+# The fields that make up a definition.
 CONFIG_FIELDS = (
     "name", "hypothesis", "primary_metric", "guardrail_metrics",
-    "traffic_split", "min_effect", "status",
+    "traffic_split", "min_effect", "status", "targeting",
 )
 
 
@@ -33,22 +33,22 @@ def config_hash(
     traffic_split: float,
     min_effect: float,
     status: str,
+    targeting: str | None = None,
 ) -> str:
     """Stable md5 of the config fields. Identical config → identical hash, so a
     "publish" that changes nothing does not create a spurious new version."""
-    payload = json.dumps(
-        {
-            "name": name or "",
-            "hypothesis": hypothesis or "",
-            "primary_metric": primary_metric or "",
-            "guardrail_metrics": sorted(guardrail_metrics or []),
-            "traffic_split": round(float(traffic_split), 6),
-            "min_effect": round(float(min_effect), 6),
-            "status": status,
-        },
-        sort_keys=True,
-    )
-    return hashlib.md5(payload.encode("utf-8")).hexdigest()
+    config = {
+        "name": name or "",
+        "hypothesis": hypothesis or "",
+        "primary_metric": primary_metric or "",
+        "guardrail_metrics": sorted(guardrail_metrics or []),
+        "traffic_split": round(float(traffic_split), 6),
+        "min_effect": round(float(min_effect), 6),
+        "status": status,
+    }
+    if targeting:       # without rules, the hash stays what it was before there were any
+        config["targeting"] = targeting
+    return hashlib.md5(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 @contextmanager
@@ -80,10 +80,11 @@ def record_version(con: duckdb.DuckDBPyConnection, experiment_id: str) -> int | 
     if new_hash == latest_hash:
         return None
     version = latest_version + 1
+    row = [experiment_id, version, *current, new_hash,
+           datetime.now(timezone.utc).replace(tzinfo=None)]
     con.execute(
         f"insert into raw.experiment_versions (experiment_id, version, {fields}, "
-        "config_hash, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [experiment_id, version, *current, new_hash,
-         datetime.now(timezone.utc).replace(tzinfo=None)],
+        f"config_hash, created_at) values ({', '.join('?' * len(row))})",
+        row,
     )
     return version

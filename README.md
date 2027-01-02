@@ -138,8 +138,9 @@ same on your own data, and its query plan shows where the raw query spends its t
 
 Create one in the dashboard's **Builder** or with `POST /experiments`. You choose the
 primary metric, the guardrails, the traffic split and the smallest change worth
-finding. A new experiment has no data, so the next step is to simulate some, in the
-Builder or from the command line:
+finding. It can be limited to some users: countries, devices, or accounts up to a certain
+age ("new users only" is 0 days). A new experiment has no data, so the next step is to
+simulate some, in the Builder or from the command line:
 
 ```bash
 python cli.py generate-data exp_checkout_v2 --scenario fading
@@ -188,7 +189,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/benchmark/{id}` | One question asked of the raw events and of the mart, timed |
 | GET | `/registry/experiments` · `/…/{id}/versions` | Versioned definitions + history |
 | POST | `/registry/experiments/{id}/versions` | Publish a new config version |
-| GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | The variant a user has, or would get. It only looks; the [assignment service](#assignment-service) assigns |
+| GET | `/assign/{id}/{user}` · `/users/{user}/assignments` | The variant a user has, or whether they could take part and what they would get. It only looks; the [assignment service](#assignment-service) assigns |
 | WS | `/ws/experiments/{id}/live` | Replays the primary metric's effect and its interval, day by day |
 
 The `/results` endpoint reuses `analysis.py` — the same orchestration the CLI
@@ -207,8 +208,8 @@ make dashboard         # terminal B: Vite dev server (opens on :5173+)
 make dashboard-test    # operates it in a real browser, with an API and data of its own
 ```
 
-Panels: **Builder** (create experiments with their metrics and guardrails, generate
-data for them, lifecycle actions, power calculator),
+Panels: **Builder** (create experiments with their metrics, guardrails and targeting
+rules, generate data for them, lifecycle actions, power calculator, user lookup),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, when the experiment could have been stopped, a
 power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
@@ -233,7 +234,8 @@ An app asks before it shows the user anything:
 ```bash
 curl -X POST localhost:8001/assignments -H 'content-type: application/json' \
      -d '{"experiment_id": "exp_001", "user_id": "alice"}'
-# {"experiment_id":"exp_001","user_id":"alice","variant":"control","assigned_at":"…"}
+# {"experiment_id":"exp_001","user_id":"alice","eligible":true,"variant":"control",
+#  "assigned_at":"…","eligibility":{"all_users":true}}
 ```
 
 The first request picks the group by hashing and writes it down in Postgres. Every
@@ -245,8 +247,14 @@ simultaneous requests for the same new user got one answer and left one row.
 Only a running experiment takes new users. After any error, show the control version:
 the user was not written down, so they are not part of the experiment.
 
-Redis keeps each experiment's status and split, and is cleared when they change. It is
-optional, but without it an answer takes 9 ms instead of 1 ms, and while dbt rebuilds
+If the experiment has targeting rules, the app also sends what they ask for: `country`,
+`device_type` or `account_age_days`. Somebody outside the rules gets `"eligible":false`
+and no group, and is not written down. If an attribute is missing, the error names it.
+Whoever has a group keeps it, also when they or the rules have changed since
+([ADR-017](docs/ADR-017-targeting-rules.md)).
+
+Redis keeps each experiment's status, split and rules, and is cleared when they change. It
+is optional, but without it an answer takes 9 ms instead of 1 ms, and while dbt rebuilds
 the models it takes until dbt is done. [ADR-014](docs/ADR-014-assignment-service.md) has
 the reasons and the limits.
 
@@ -330,7 +338,7 @@ make dbt-docs         # lineage graph
 experimentiq/
 ├── simulator/            # user profiles, funnel simulator, scenarios, pluggable sink, kafka_io
 ├── docker-compose.yml    # the optional services: Kafka, Postgres, Redis, MLflow
-├── assignment_service/   # who is in which group: hashing, log in Postgres, cache in Redis
+├── assignment_service/   # who is in which group: targeting rules, hashing, log in Postgres, cache in Redis
 ├── warehouse/
 │   ├── schema.sql        # DuckDB raw-layer DDL
 │   └── dbt_project/      # staging / intermediate / marts + tests + macros
@@ -374,6 +382,7 @@ experimentiq/
 14. [The first assignment is written down and stays](docs/ADR-014-assignment-service.md)
 15. [MLflow keeps the readouts that matter](docs/ADR-015-mlflow.md)
 16. [Load times and errors: percentiles, and lower is better](docs/ADR-016-load-times.md)
+17. [Targeting rules decide who takes part, before anybody gets a group](docs/ADR-017-targeting-rules.md)
 
 ---
 

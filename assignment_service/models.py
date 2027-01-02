@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 EventType = Literal["pageview", "click", "add_to_cart", "purchase"]
 Variant = Literal["control", "treatment"]
+Device = Literal["mobile", "desktop", "tablet"]
 ExperimentStatus = Literal[
     "draft", "running", "stopped", "shipped", "rolled_back", "archived"
 ]

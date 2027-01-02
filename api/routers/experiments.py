@@ -8,6 +8,7 @@ import tracking
 from api.schemas import (
     DataLoadedOut, DataRequest, ExperimentCreate, ExperimentOut, TimeseriesPoint,
 )
+from assignment_service.eligibility import Targeting
 from db import marts_exist, read_conn
 from dbt_build import DbtBuildError
 from registry import experiment_change, record_version
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/experiments", tags=["experiments"])
 
 _COLUMNS = (
     "experiment_id, name, hypothesis, primary_metric, guardrail_metrics, "
-    "traffic_split, min_effect, start_date, end_date, status"
+    "traffic_split, min_effect, start_date, end_date, status, targeting"
 )
 _SELECT = (
     f"select {_COLUMNS}, (select count(*) from raw.assignments a "
@@ -37,7 +38,8 @@ def _row_to_out(row) -> ExperimentOut:
         start_date=row[7],
         end_date=row[8],
         status=row[9],
-        assigned_users=row[10],
+        targeting=Targeting.from_json(row[10]),
+        assigned_users=row[11],
     )
 
 
@@ -67,12 +69,12 @@ def create_experiment(payload: ExperimentCreate):
         if exists:
             raise HTTPException(status_code=409, detail="experiment_id already exists")
         con.execute(
-            f"insert into raw.experiments ({_COLUMNS}) values (?,?,?,?,?,?,?,?,?,?)",
+            f"insert into raw.experiments ({_COLUMNS}) values (?,?,?,?,?,?,?,?,?,?,?)",
             [
                 payload.experiment_id, payload.name, payload.hypothesis,
                 payload.primary_metric, payload.guardrail_metrics,
                 payload.traffic_split, payload.min_effect,
-                payload.start_date, payload.end_date, "draft",
+                payload.start_date, payload.end_date, "draft", payload.targeting.to_json(),
             ],
         )
         record_version(con, payload.experiment_id)

@@ -1,4 +1,4 @@
-"""What an assignment depends on: the experiment's status and traffic split.
+"""What an assignment depends on: the experiment's status, traffic split and rules.
 
 They live in DuckDB. Reading them there takes about 8 ms, and while the models are
 being rebuilt it takes until that is done. So Redis keeps a copy, which takes 0.3 ms.
@@ -18,6 +18,7 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
+from assignment_service.eligibility import Targeting
 from config import REDIS_URL
 from db import read_conn
 
@@ -40,6 +41,11 @@ T = TypeVar("T")
 class Settings:
     status: str
     traffic_split: float
+    rules: str | None = None    # as JSON; None: everybody can take part
+
+    @property
+    def targeting(self) -> Targeting:
+        return Targeting.from_json(self.rules)
 
 
 def get(experiment_id: str) -> Settings | None:
@@ -49,7 +55,8 @@ def get(experiment_id: str) -> Settings | None:
         return Settings(**json.loads(cached))
     with read_conn() as con:
         row = con.execute(
-            "select status, traffic_split from raw.experiments where experiment_id = ?",
+            "select status, traffic_split, targeting from raw.experiments "
+            "where experiment_id = ?",
             [experiment_id],
         ).fetchone()
     if row is None:

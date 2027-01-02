@@ -9,6 +9,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, Field
 
 import analysis
+from assignment_service.eligibility import Targeting
 from assignment_service.models import ExperimentStatus
 from config import DEFAULT_MIN_EFFECT
 from experiment_data import DEFAULT_DAYS, DEFAULT_USERS
@@ -55,6 +56,7 @@ class ExperimentOut(BaseModel):
     start_date: datetime | None = None
     end_date: datetime | None = None
     status: str
+    targeting: Targeting        # who can take part
     assigned_users: int         # 0: nothing to analyse yet
 
 
@@ -68,6 +70,7 @@ class ExperimentCreate(BaseModel):
     min_effect: float = Field(default=DEFAULT_MIN_EFFECT, gt=0)
     start_date: datetime | None = None
     end_date: datetime | None = None
+    targeting: Targeting = Targeting()      # everybody can take part
 
 
 class DataRequest(BaseModel):
@@ -263,6 +266,7 @@ class ExperimentVersion(BaseModel):
     traffic_split: float
     min_effect: float
     status: str
+    targeting: Targeting
     config_hash: str
     created_at: datetime | None = None
 
@@ -277,16 +281,18 @@ class VersionPublish(BaseModel):
     traffic_split: float | None = Field(default=None, gt=0, lt=1)
     min_effect: float | None = Field(default=None, gt=0)
     status: ExperimentStatus | None = None
+    targeting: Targeting | None = None      # {} removes the rules
 
 
 class AssignmentLookup(BaseModel):
     experiment_id: str
     user_id: str
-    variant: str
+    eligible: bool | None           # None: it depends on something we don't know about them
+    because: dict                   # the user's attributes that decide that
+    variant: str | None             # None: not eligible
     assigned_at: datetime | None    # None: not assigned yet, this is what they would get
     bucket: float                   # the user's hash bucket in [0, 1)
     traffic_split: float
-    eligible: bool
 
 
 class UserAssignments(BaseModel):

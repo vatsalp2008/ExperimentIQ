@@ -18,6 +18,7 @@ from datetime import datetime, time, timedelta, timezone
 import duckdb
 
 import db
+from assignment_service.eligibility import Targeting
 from dbt_build import run_dbt_build
 from registry import experiment_change, record_version
 from simulator import scenarios
@@ -67,7 +68,7 @@ def load(
     """
     with db.read_conn() as con:
         row = con.execute(
-            "select primary_metric, guardrail_metrics, traffic_split, start_date "
+            "select primary_metric, guardrail_metrics, traffic_split, start_date, targeting "
             "from raw.experiments where experiment_id = ?",
             [experiment_id],
         ).fetchone()
@@ -75,17 +76,22 @@ def load(
             raise ValueError(f"unknown experiment '{experiment_id}'")
         if not replace:
             _refuse_if_loaded(con, experiment_id)
-    primary, guardrails, split, start = row
+    primary, guardrails, split, start, rules = row
+    targeting = Targeting.from_json(rules)
 
     start = datetime.combine(start, time.min) if start else _latest_full_period(n_days)
     users_seed, covariates_seed, events_seed = _seeds(experiment_id)
     cfg = SimConfig(
         experiment_id=experiment_id, n_users=n_users, n_days=n_days, traffic_split=split,
-        start_date=start, seed=events_seed,
+        start_date=start, seed=events_seed, targeting=targeting,
         effect=scenarios.effect_for(scenario, primary, list(guardrails or [])),
     )
-    users = generate_users(n_users, seed=users_seed, prefix=f"{experiment_id}_user")
+    users = generate_users(
+        n_users, seed=users_seed, prefix=f"{experiment_id}_user", targeting=targeting
+    )
     covariates = generate_covariates(users, seed=covariates_seed)
+    if targeting.max_account_age_days == 0:     # nobody has a history from before they joined
+        covariates[["pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases"]] = 0
     assignments = build_assignments(users, cfg)
     events = generate_events(users, assignments, cfg)
 

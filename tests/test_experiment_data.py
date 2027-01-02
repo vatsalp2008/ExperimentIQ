@@ -186,6 +186,30 @@ def test_generated_data_gives_results_and_leaves_the_demo_alone(client, new_expe
         assert new["test"]["p_value"] == pytest.approx(old["test"]["p_value"], rel=1e-9)
 
 
+def test_only_users_who_can_take_part_are_generated(client):
+    rules = {"countries": ["DE", "FR"], "devices": ["desktop"], "max_account_age_days": 0}
+    client.post("/experiments", json={
+        "experiment_id": "new_users", "name": "T", "primary_metric": "revenue", "targeting": rules})
+    r = client.post("/experiments/new_users/data", json={"n_users": 3_000, "n_days": 7})
+    assert r.status_code == 201, r.text
+    with db.read_conn() as con:
+        users = con.execute(
+            "select c.*, a.eligibility::varchar as why from raw.user_covariates c "
+            "join raw.assignments a using (user_id) where experiment_id = 'new_users'").df()
+    assert len(users) == 3_000
+    assert set(users.country) == {"DE", "FR"} and set(users.device_type) == {"desktop"}
+    assert set(users.account_age_days) == {0}
+    assert set(users.why) == {
+        '{"country": "%s", "device_type": "desktop", "account_age_days": 0}' % c for c in ("DE", "FR")}
+
+    # They have no history from before they joined, so CUPED has nothing to work with.
+    assert users[["pre_exp_revenue", "pre_exp_sessions", "pre_exp_purchases"]].eq(0).all(axis=None)
+    results = client.get("/results/new_users").json()
+    revenue = next(m for m in results["metrics"] if m["name"] == "revenue")
+    assert revenue["cuped"]["variance_reduction_pct"] == 0
+    assert revenue["test"]["p_value"] == revenue["unadjusted"]["p_value"]
+
+
 def test_data_is_only_replaced_when_asked(client, new_experiment, monkeypatch):
     monkeypatch.setattr(experiment_data, "run_dbt_build", lambda path: None)   # raw layer only
     url, small = f"/experiments/{new_experiment}/data", {"n_users": 1_000, "n_days": 7}

@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 
+from assignment_service.eligibility import Targeting, UserAttributes
 from assignment_service.hasher import assign_variant
 from config import DEFAULT_MIN_EFFECT
 
@@ -85,6 +86,7 @@ class SimConfig:
     start_date: datetime = datetime(2026, 6, 1)
     seed: int = 123
     effect: Effect = DEMO_EFFECT
+    targeting: Targeting = Targeting()      # every simulated user satisfies these rules
 
 
 def _novelty_factor(day: int, novelty: float) -> float:
@@ -109,6 +111,7 @@ def build_assignments(users: pd.DataFrame, cfg: SimConfig) -> pd.DataFrame:
         for uid in users["user_id"]
     ]
     n = len(users)
+    why = cfg.targeting.evaluate
     return pd.DataFrame(
         {
             "assignment_id": [str(uuid.uuid4()) for _ in range(n)],
@@ -116,7 +119,10 @@ def build_assignments(users: pd.DataFrame, cfg: SimConfig) -> pd.DataFrame:
             "user_id": users["user_id"].to_numpy(),
             "variant": variants,
             "assigned_at": cfg.start_date,
-            "eligibility": json.dumps({"all_users": True}),
+            "eligibility": [
+                json.dumps(why(UserAttributes(**user)).because)
+                for user in users[list(UserAttributes.model_fields)].to_dict("records")
+            ],
         }
     )
 
