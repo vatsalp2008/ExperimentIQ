@@ -2,7 +2,7 @@ version: 2
 
 models:
   - name: stg_events
-    description: "Bot-free, deduplicated event stream."
+    description: "Bot-free, deduplicated event stream. Incremental: a build adds the new events."
     columns:
       - name: event_id
         tests: [unique, not_null]

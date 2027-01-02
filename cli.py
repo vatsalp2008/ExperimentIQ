@@ -109,9 +109,15 @@ def dbt(
     command: DbtCommand = typer.Argument(
         "build", help="run: the models. test: the data tests. build: both."
     ),
+    full_refresh: bool = typer.Option(
+        False, "--full-refresh", help="From scratch, for example after editing raw events by hand."),
 ):
-    """Build the models from the raw layer and check the data."""
-    raise typer.Exit(dbt_build.run_dbt(command).returncode)
+    """Build the models from the raw layer and check the data.
+
+    Adds what is new since the last build. If more than that has changed, it notices and
+    starts from scratch by itself.
+    """
+    raise typer.Exit(dbt_build.run_dbt(command, start_over=full_refresh).returncode)
 
 
 _VERDICTS = {

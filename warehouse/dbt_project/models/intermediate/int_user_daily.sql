@@ -7,8 +7,16 @@
 --
 -- A visit that goes on past midnight counts as one visit on each day. That way the
 -- days always add up to the whole.
+--
+-- Incremental: a build calculates the days that got new events again, as a whole, and
+-- leaves all the others alone.
 
-{{ config(materialized='table') }}
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='(experiment_id, event_date)',
+    on_schema_change='fail'
+) }}
 
 with visits as (
     select
@@ -25,8 +33,20 @@ with visits as (
         list(load_time_ms) filter (where load_time_ms is not null)       as load_times,
         count(*) filter (where event_type = 'click')                     as clicks,
         count(*) filter (where event_type = 'purchase')                  as purchases,
-        coalesce(sum(revenue), 0)                                        as revenue
+        coalesce(sum(revenue), 0)                                        as revenue,
+        -- Events of which we know when they arrived, and those that took over a day.
+        count(arrival_lag_hours)                                         as known_arrivals,
+        count(*) filter (where arrival_lag_hours > 24)                   as late_arrivals,
+        max(arrival_lag_hours)                                           as slowest_hours,
+        max(loaded_at)                                                   as loaded_at
     from {{ ref('int_experiment_users') }}
+    {% if is_incremental() %}
+    where (experiment_id, cast(event_ts as date)) in (
+        select (experiment_id, cast(event_ts as date))
+        from {{ ref('int_experiment_users') }}
+        where loaded_at > {{ built_until() }}
+    )
+    {% endif %}
     group by experiment_id, variant, user_id, cast(event_ts as date), session_id
 )
 
@@ -43,6 +63,10 @@ select
     {{ merged_lists('load_times') }}                                 as load_times,
     sum(clicks)::bigint                                              as clicks,
     sum(purchases)::bigint                                           as purchases,
-    sum(revenue)                                                     as revenue
+    sum(revenue)                                                     as revenue,
+    sum(known_arrivals)::bigint                                      as known_arrivals,
+    sum(late_arrivals)::bigint                                       as late_arrivals,
+    max(slowest_hours)                                               as slowest_hours,
+    max(loaded_at)                                                   as loaded_at
 from visits
 group by experiment_id, variant, user_id, event_date

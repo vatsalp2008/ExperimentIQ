@@ -34,13 +34,14 @@ def test_dbt_gets_the_command_and_its_failure_is_passed_on(monkeypatch):
     """`make demo` has to stop here if a model or a data test fails."""
     commands = []
 
-    def run_dbt(command):
-        commands.append(command)
+    def run_dbt(command, start_over):
+        commands.append((command, start_over))
         return SimpleNamespace(returncode=1)
 
     monkeypatch.setattr(dbt_build, "run_dbt", run_dbt)
-    assert [CliRunner().invoke(cli.app, args).exit_code for args in (["dbt"], ["dbt", "test"])] == [1, 1]
-    assert commands == ["build", "test"]
+    for args in ([], ["test"], ["run", "--full-refresh"]):
+        assert CliRunner().invoke(cli.app, ["dbt", *args]).exit_code == 1
+    assert commands == [("build", False), ("test", False), ("run", True)]
 
 
 def test_an_unexpected_error_keeps_its_traceback(monkeypatch):

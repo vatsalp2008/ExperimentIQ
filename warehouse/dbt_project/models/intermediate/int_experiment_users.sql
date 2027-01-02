@@ -21,7 +21,10 @@ select
     a.experiment_id,
     a.variant,
     a.assigned_at,
-    x.end_date
+    x.end_date,
+    -- Since when this row is known. It takes both: an event can arrive before its user's
+    -- assignment does.
+    greatest(e.loaded_at, a.loaded_at) as loaded_at
 from {{ ref('stg_events') }} e
 join {{ ref('stg_assignments') }} a
     on e.user_id = a.user_id

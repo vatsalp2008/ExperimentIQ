@@ -11,12 +11,11 @@
 select
     experiment_id,
     variant,
-    cast(event_ts as date)                           as event_date,
-    count(*)                                         as total_events,
-    count(*) filter (where arrival_lag_hours > 24)   as late_events,
-    {{ safe_divide("count(*) filter (where arrival_lag_hours > 24)", "count(*)") }}
-        as late_arrival_rate,
-    max(arrival_lag_hours)                           as slowest_hours
-from {{ ref('int_experiment_users') }}
-where arrival_lag_hours is not null
-group by experiment_id, variant, cast(event_ts as date)
+    event_date,
+    sum(known_arrivals)::bigint                                  as total_events,
+    sum(late_arrivals)::bigint                                   as late_events,
+    {{ safe_divide('sum(late_arrivals)', 'sum(known_arrivals)') }} as late_arrival_rate,
+    max(slowest_hours)                                           as slowest_hours
+from {{ ref('int_user_daily') }}
+where known_arrivals > 0
+group by experiment_id, variant, event_date

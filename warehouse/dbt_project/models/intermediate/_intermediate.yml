@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: int_experiment_users
+    description: "Every event that counts for an experiment: after its user was assigned, before the end."
+
+  - name: int_user_daily
+    description: "What each user did on each day, per experiment. Incremental: only days with new events are calculated again."
+    tests:
+      - unique:
+          arguments:
+            column_name: "(experiment_id, user_id, event_date)"
+    columns:
+      - name: load_times
+        description: "Of every page the user opened that day, in milliseconds. Percentiles need them all."
+      - name: loaded_at
+        description: "When the newest of these events was stored. The next build goes on from there."
+
+  - name: int_late_arrivals
+    description: "How many events of each day arrived more than 24 hours late, per group."
+
+  - name: int_pre_experiment
+    description: "What each user spent in the 14 days before the experiment, for CUPED."
+
+  - name: int_sessions
+    description: "Visits, rebuilt from the times of the events alone."
+
+  - name: int_user_funnel
+    description: "How far each user got: page view, click, cart, purchase."

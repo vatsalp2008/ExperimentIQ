@@ -12,7 +12,7 @@ deduped as (
         *,
         row_number() over (
             partition by experiment_id, user_id
-            order by assigned_at
+            order by assigned_at, loaded_at
         ) as _rn
     from source
     where variant in ('control', 'treatment')
@@ -24,6 +24,7 @@ select
     user_id,
     variant,
     assigned_at,
-    eligibility
+    eligibility,
+    loaded_at
 from deduped
 where _rn = 1

@@ -32,7 +32,7 @@ metrics, novelty detection, and causal inference (DiD + PSM).
   log in Postgres, settings cached in Redis               ▼
                                               [dbt transformation layer]
                                               staging → intermediate → marts
-                                              (15 models, 24 data tests)
+                                              (15 models, 25 data tests)
                                                           │
                                                           ▼
                                               [Statistical engine]  ◄── CLI / analysis.py
@@ -129,11 +129,19 @@ checks that both queries return the same rows before it reports a speedup.
 
 | Raw events | From raw events | From the mart | Speedup |
 |---|---|---|---|
-| 228k (default demo) | 30 ms | 0.55 ms | **55×** |
-| 2.28M (200,000 users) | 144 ms | 1.5 ms | **93×** |
+| 228k (default demo) | 28 ms | 0.6 ms | **45×** |
+| 2.28M (200,000 users) | 132 ms | 1.1 ms | **115×** |
+| 11.4M (ten experiments, one is asked for) | 477 ms | 1.9 ms | **250×** |
 
 Best of repeated runs on a 12-core laptop. The dashboard's SQL Explorer measures the
 same on your own data, and its query plan shows where the raw query spends its time.
+
+**Ten million events** (`make scale-benchmark`): ten experiments with 88,000 users each.
+When the next day's 444,000 events have arrived, a build takes 5.8 seconds instead of the
+9.5 from scratch. dbt adds only the new events and calculates only the days they belong to.
+About 3 seconds of both is dbt starting up. If more than that has changed, such as a
+model's SQL or deleted data, it notices and starts over
+([ADR-019](docs/ADR-019-incremental-builds.md)).
 
 ---
 
@@ -369,6 +377,7 @@ make seed             # simulate the demo into a new DuckDB warehouse
 make dbt-build        # run all dbt models + data tests (after an update, this also upgrades your warehouse)
 make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
+make scale-benchmark  # the same with ten million events (2 minutes, 2 GB, deleted afterwards)
 make causal-demo      # DiD + PSM
 make test             # the full test suite
 make dashboard-test   # the dashboard in a real browser
@@ -402,7 +411,8 @@ experimentiq/
 ├── table_files.py        # reads CSV, Parquet and JSON files
 ├── experiment_data.py    # simulated data for experiments you create
 ├── db.py                 # every DuckDB connection: many readers or one writer
-├── dbt_build.py          # runs dbt from Python
+├── dbt_build.py          # runs dbt, and decides whether adding new data is enough
+├── scale_benchmark.py    # builds and queries with ten million events
 ├── docs/                 # architecture decision records (ADRs)
 ├── Makefile
 ├── requirements.in       # what the project needs
@@ -431,6 +441,7 @@ experimentiq/
 16. [Load times and errors: percentiles, and lower is better](docs/ADR-016-load-times.md)
 17. [Targeting rules decide who takes part, before anybody gets a group](docs/ADR-017-targeting-rules.md)
 18. [Imported events are checked first, then it is all or nothing](docs/ADR-018-import.md)
+19. [A build adds what is new, and starts over when that is not enough](docs/ADR-019-incremental-builds.md)
 
 ---
 

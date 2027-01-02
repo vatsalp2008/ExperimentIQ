@@ -16,7 +16,7 @@ duckdb>=1.5.6        # 1.5.0 to 1.5.5 can crash on the deduplication in stg_even
 # dbt 1.10 needs an sqlparse with known vulnerabilities. dbt 1.12 comes with a parser
 # that has to be downloaded and built during the installation.
 dbt-core>=1.11.17,<1.12
-dbt-duckdb>=1.10.1
+dbt-duckdb>=1.11.0   # before, a full refresh left the old version of a table behind
 
 # Simulator + app plumbing
 faker>=30.0

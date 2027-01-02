@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS raw.events (
     is_bot       BOOLEAN,     -- simulated bot traffic (filtered in staging)
     received_at  TIMESTAMP,   -- warehouse ingestion time (late-arrival detection)
     load_time_ms DOUBLE,      -- how long a page took to load; NULL if not measured
-    is_error     BOOLEAN      -- the page failed to load; NULL if not recorded
+    is_error     BOOLEAN,     -- the page failed to load; NULL if not recorded
+    loaded_at    TIMESTAMP DEFAULT make_timestamp(epoch_us(now()))  -- when this row was stored
 );
 
 -- Experiment assignments (from the assignment logic).
@@ -32,7 +33,8 @@ CREATE TABLE IF NOT EXISTS raw.assignments (
     user_id       VARCHAR,
     variant       VARCHAR,    -- 'control', 'treatment'
     assigned_at   TIMESTAMP,
-    eligibility   JSON        -- why the user was eligible
+    eligibility   JSON,       -- why the user was eligible
+    loaded_at     TIMESTAMP DEFAULT make_timestamp(epoch_us(now()))
 );
 
 -- Experiment definitions.
@@ -79,9 +81,23 @@ CREATE TABLE IF NOT EXISTS raw.experiment_versions (
     targeting         JSON
 );
 
+-- What the dbt models were last built from: one row, written by dbt_build.py. The next
+-- build compares it with the tables above. If only new rows have arrived, it adds them.
+-- Otherwise it starts over.
+CREATE TABLE IF NOT EXISTS raw.last_build (
+    built_at      TIMESTAMP,
+    code          VARCHAR,    -- hash of the models; NULL if data arrived during the build
+    until         TIMESTAMP,  -- the newest loaded_at
+    n_events      BIGINT,
+    n_assignments BIGINT,
+    ends          STRUCT(experiment_id VARCHAR, end_date TIMESTAMP)[]
+);
+
 -- What is newer than the first warehouses. Every program that writes runs this file
 -- first (see db.py), so an older warehouse gets these columns without losing its data.
 ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS load_time_ms DOUBLE;
 ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS is_error BOOLEAN;
+ALTER TABLE raw.events ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP DEFAULT make_timestamp(epoch_us(now()));
+ALTER TABLE raw.assignments ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP DEFAULT make_timestamp(epoch_us(now()));
 ALTER TABLE raw.experiments ADD COLUMN IF NOT EXISTS targeting JSON;
 ALTER TABLE raw.experiment_versions ADD COLUMN IF NOT EXISTS targeting JSON;

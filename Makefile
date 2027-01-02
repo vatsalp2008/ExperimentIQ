@@ -9,7 +9,7 @@ DUCKDB    := $(CURDIR)/experimentiq.duckdb
 DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
 .PHONY: help install update-packages seed simulate dbt-run dbt-test dbt-build dbt-docs \
-        run-experiment results sql-benchmark causal-demo power test demo \
+        run-experiment results sql-benchmark scale-benchmark causal-demo power test demo \
         api up down assignments sync-assignments \
         kafka-seed kafka-produce kafka-consume kafka-roundtrip \
         dashboard dashboard-install dashboard-test
@@ -54,6 +54,9 @@ results:  ## Alias for run-experiment
 
 sql-benchmark:  ## Same question from raw events vs. the mart, timed
 	$(PY) cli.py sql-benchmark
+
+scale-benchmark:  ## Builds and queries with ten million events, in a temporary warehouse
+	$(PY) scale_benchmark.py
 
 causal-demo:  ## DiD + PSM on the warehouse
 	$(PY) cli.py causal-demo

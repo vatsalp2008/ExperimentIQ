@@ -132,11 +132,17 @@ def write_conn():
 
 @contextmanager
 def exclusive(path: Path):
-    """Keep this process away from the file while another program works on it (dbt)."""
+    """Keep this process away from the file while another program works on it (dbt).
+
+    Gives back a function that connects to it, for what has to be done before and after.
+    """
+    def connect() -> duckdb.DuckDBPyConnection:
+        return _connect(path, read_only=False)
+
     with _lock.exclusive():
-        with _connect(path, read_only=False) as con:
+        with connect() as con:
             create_raw_tables(con)
-        yield
+        yield connect
 
 
 def create_raw_tables(con: duckdb.DuckDBPyConnection) -> None:

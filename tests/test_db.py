@@ -206,8 +206,12 @@ def test_a_warehouse_from_before_page_loads_were_recorded_keeps_working(warehous
     the readout says, and everything else stays as it was."""
     before = analysis.analyze_experiment()
     with duckdb.connect(str(warehouse_copy)) as con:
-        for column in ("load_time_ms", "is_error"):
+        for column in ("load_time_ms", "is_error", "loaded_at"):
             con.execute(f"alter table raw.events drop column {column}")
+        con.execute("alter table raw.assignments drop column loaded_at")
+        con.execute("drop table raw.last_build")
+        con.execute("drop table stg_events")
+        con.execute("create view stg_events as from raw.events")        # which is what it used to be
     run_dbt_build(warehouse_copy, work_dir=tmp_path)
 
     after = analysis.analyze_experiment()
