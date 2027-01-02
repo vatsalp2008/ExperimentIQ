@@ -131,16 +131,17 @@ def warehouse():
     sink.close()
 
     run_dbt_build(DUCKDB_PATH, work_dir=_TMP)
+    DUCKDB_PATH.chmod(0o444)            # tests that change something get a copy
 
 
 @pytest.fixture
 def warehouse_copy(warehouse, tmp_path, monkeypatch):
-    """The same warehouse again, for a test that changes its data. Some do so without
-    rebuilding the models, and no other test may see that."""
+    """The same warehouse again, for a test that changes something in it. No other test may
+    see that."""
     import db
 
     path = tmp_path / DUCKDB_PATH.name      # dbt's views only work under this name
-    shutil.copy(DUCKDB_PATH, path)
+    shutil.copyfile(DUCKDB_PATH, path)      # the contents only, the copy can be changed
     monkeypatch.setattr(db, "DUCKDB_PATH", path)
     return path
 

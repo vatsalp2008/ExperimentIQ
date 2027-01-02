@@ -75,7 +75,7 @@ def test_list_and_get_experiment(client):
     assert client.get("/experiments/does_not_exist").status_code == 404
 
 
-def test_create_and_transition_experiment(client):
+def test_create_and_transition_experiment(client, warehouse_copy):
     eid = f"test_{uuid.uuid4().hex[:8]}"
     r = client.post("/experiments", json={"experiment_id": eid, "name": "T", "traffic_split": 0.5})
     assert r.status_code == 201
@@ -91,7 +91,7 @@ def test_create_and_transition_experiment(client):
     assert client.post(f"/experiments/{eid}/bogus").status_code == 400
 
 
-def test_every_lifecycle_change_is_in_the_version_history(client):
+def test_every_lifecycle_change_is_in_the_version_history(client, warehouse_copy):
     """Regression: created experiments had no history, and start/stop left no trace."""
     eid = f"test_{uuid.uuid4().hex[:8]}"
     client.post("/experiments", json={"experiment_id": eid, "name": "T", "traffic_split": 0.3})
@@ -137,7 +137,7 @@ def test_a_failed_publish_changes_nothing(client):
     assert client.get("/experiments/exp_001").json() == before
 
 
-def test_targeting_rules_are_part_of_every_version(client):
+def test_targeting_rules_are_part_of_every_version(client, warehouse_copy):
     eid = f"test_{uuid.uuid4().hex[:8]}"
     rules = {"countries": ["us", "CA"], "devices": None, "max_account_age_days": 0}
     created = client.post("/experiments", json={"experiment_id": eid, "name": "T", "targeting": rules})
@@ -373,23 +373,17 @@ def test_registry_list_and_versions(client):
     assert hist.json()[0]["version"] == 1
 
 
-def test_registry_publish_new_version(client):
-    # State-robust (the warehouse persists across runs): adapt to current config.
-    s0 = client.get("/experiments/exp_001").json()["traffic_split"]
-    new_split = 0.3 if abs(s0 - 0.3) > 1e-9 else 0.35
+def test_registry_publish_new_version(client, warehouse_copy):
     n_versions = len(client.get("/registry/experiments/exp_001/versions").json())
 
     # An unchanged publish is a no-op (409).
     assert client.post("/registry/experiments/exp_001/versions", json={}).status_code == 409
 
     # Changing the traffic split creates the next version and moves the pointer.
-    r = client.post("/registry/experiments/exp_001/versions", json={"traffic_split": new_split})
+    r = client.post("/registry/experiments/exp_001/versions", json={"traffic_split": 0.3})
     assert r.status_code == 201
-    assert r.json()["version"] == n_versions + 1
-    assert abs(r.json()["traffic_split"] - new_split) < 1e-9
-    assert abs(client.get("/experiments/exp_001").json()["traffic_split"] - new_split) < 1e-9
-    # Restore the original split.
-    client.post("/registry/experiments/exp_001/versions", json={"traffic_split": s0})
+    assert r.json()["version"] == n_versions + 1 and r.json()["traffic_split"] == 0.3
+    assert client.get("/experiments/exp_001").json()["traffic_split"] == 0.3
 
 
 def test_assignment_lookup_is_deterministic(client):
