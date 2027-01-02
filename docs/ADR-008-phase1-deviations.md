@@ -10,11 +10,14 @@ deviations were made for correctness and to fit the runtime environment.
 ## Decisions
 
 ### 1. Python 3.12, not 3.14
-The machine has Python 3.14, but dbt 1.10 breaks on it (a mashumaro
-serialization incompatibility) and the newest dbt-core pulls an experimental
-parser that builds via a flaky network download. Python 3.12 is the stable sweet
-spot for the whole dbt + scientific stack. dbt is pinned to `dbt-core==1.10.22` /
-`dbt-duckdb==1.10.1`.
+The machine has Python 3.14, but dbt 1.11 does not start on it (a mashumaro
+serialization incompatibility). Python 3.12 is the stable sweet spot for the whole dbt +
+scientific stack.
+
+dbt stays on the 1.11 line. Version 1.10 needs an `sqlparse` with known vulnerabilities,
+and version 1.12 comes with an experimental parser that has to be downloaded and built
+during the installation. Every package is installed in one exact version, listed in
+`requirements.txt`.
 
 ### 2. DiD/PSM implemented directly, no DoWhy/EconML
 DiD is an OLS regression (statsmodels) and PSM is nearest-neighbour matching on a

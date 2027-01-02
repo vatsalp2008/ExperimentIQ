@@ -297,6 +297,10 @@ make demo             # seed → dbt build → statistical readout
 make api              # start the FastAPI backend (/docs for Swagger UI)
 ```
 
+Everybody gets the same package versions: `requirements.txt` and
+`dashboard/package-lock.json` list them exactly. `make update-packages` moves the Python
+ones to the newest that `requirements.in` allows.
+
 Or step by step:
 
 ```bash
@@ -337,7 +341,8 @@ experimentiq/
 ├── dbt_build.py          # runs dbt from Python
 ├── docs/                 # architecture decision records (ADRs)
 ├── Makefile
-└── requirements.txt
+├── requirements.in       # what the project needs
+└── requirements.txt      # the exact version of every package, made from it
 ```
 
 ---

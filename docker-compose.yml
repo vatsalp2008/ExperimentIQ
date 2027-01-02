@@ -34,7 +34,7 @@ services:
 
   # The assignment log: who is in which group of which experiment.
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.14-alpine
     container_name: experimentiq-postgres
     ports:
       - "127.0.0.1:5433:5432"
@@ -53,7 +53,7 @@ services:
 
   # A cache for experiment settings. Losing it costs nothing, so it is never saved.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     container_name: experimentiq-redis
     command: redis-server --save "" --appendonly no
     ports:

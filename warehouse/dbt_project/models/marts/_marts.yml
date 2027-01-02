@@ -8,13 +8,15 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["control", "treatment"]
+              arguments:
+                values: ["control", "treatment"]
       - name: user_id
         tests: [not_null]
       - name: converted
         tests:
           - accepted_values:
-              values: [0, 1]
+              arguments:
+                values: [0, 1]
 
   - name: experiment_summary
     columns:

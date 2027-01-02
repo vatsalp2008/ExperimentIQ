@@ -8,7 +8,7 @@ DBT_DIR   := warehouse/dbt_project
 DUCKDB    := $(CURDIR)/experimentiq.duckdb
 DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
 
-.PHONY: help install seed simulate dbt-run dbt-test dbt-build dbt-docs \
+.PHONY: help install update-packages seed simulate dbt-run dbt-test dbt-build dbt-docs \
         run-experiment results sql-benchmark causal-demo power test demo \
         api up down assignments sync-assignments \
         kafka-seed kafka-produce kafka-consume kafka-roundtrip \
@@ -18,10 +18,16 @@ help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-install:  ## Create venv (Python 3.12) and install dependencies
+install:  ## Create venv (Python 3.12) and install the exact versions in requirements.txt
 	python3.12 -m venv $(VENV)
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
+
+# Newer versions arrive only this way, so CI can't start to fail by itself. Needs uv
+# (https://docs.astral.sh/uv). Afterwards: make install, make test, commit both files.
+update-packages:  ## Rewrite requirements.txt with the newest versions requirements.in allows
+	uv pip compile requirements.in --output-file requirements.txt --upgrade \
+		--universal --python-version 3.12 --custom-compile-command "make update-packages"
 
 seed simulate:  ## Start over: a new warehouse with only the demo experiment
 	$(PY) cli.py seed

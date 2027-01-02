@@ -1,0 +1,49 @@
+# What the project needs, and the oldest versions that work. The exact versions that get
+# installed are in requirements.txt, which is made from this file: after a change here,
+# or to get newer versions, run `make update-packages`.
+#
+# Python 3.12 (see ADR-008): dbt 1.11 does not run on Python 3.14.
+
+# Core scientific stack
+numpy>=2.1
+pandas>=2.2
+scipy>=1.16          # multivariate_normal.cdf(rng=...)
+statsmodels>=0.14
+scikit-learn>=1.5
+
+# Warehouse + transformation
+duckdb>=1.5.6        # 1.5.0 to 1.5.5 can crash on the deduplication in stg_events
+# dbt 1.10 needs an sqlparse with known vulnerabilities. dbt 1.12 comes with a parser
+# that has to be downloaded and built during the installation.
+dbt-core>=1.11.17,<1.12
+dbt-duckdb>=1.10.1
+
+# Simulator + app plumbing
+faker>=30.0
+pydantic>=2.9
+typer>=0.15
+rich>=13.9
+
+# API
+fastapi>=0.115
+uvicorn[standard]>=0.30
+websockets>=12
+
+# Streaming -- optional; only needed for the Kafka pipeline
+confluent-kafka>=2.5
+
+# Assignment service -- its log in Postgres is optional. The API imports the Redis
+# client too, to clear a cached experiment, but works without a server.
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
+redis>=5.0
+
+# Readout history -- optional. The client only; the server runs in Docker.
+mlflow-skinny>=3.19
+
+# Testing
+pytest>=8.3
+httpx>=0.27
+
+# NOTE: DoWhy / EconML intentionally excluded (see ADR-008).
+# DiD is implemented via statsmodels OLS and PSM via scikit-learn.
