@@ -58,14 +58,17 @@ function Estimates({ results }: { results: Results }) {
     <div className="flex flex-col gap-5">
       <DidCard causal={causal} experiment={name} />
 
-      <Card title="Propensity Score Matching" subtitle="Labeled synthetic observational scenario (known +8 effect)">
+      <Card title="Propensity Score Matching" subtitle="People chose for themselves whether to use a feature. Simulated, so its true effect on spending is known.">
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="grid grid-cols-3 gap-3 self-start">
             <Stat label="True effect" value={signed(psm.true_effect, 1)} />
-            <Stat label="Naive" value={signed(psm.naive_estimate, 2)} sub="confounded" />
-            <Stat label="PSM ATT" value={signed(psm.att, 2)} sub={`95% CI ${interval(psm.ci_lower, psm.ci_upper, 1)}`} />
+            <Stat label="Users vs others" value={signed(psm.naive_estimate, 2)} sub="they spend more anyway" />
+            <Stat label="PSM estimate" value={signed(psm.att, 2)} sub={`95% CI ${interval(psm.ci_lower, psm.ci_upper, 1)}`} />
           </div>
-          <div>
+          <figure>
+            <figcaption className="mb-2 text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+              How far apart the groups are (standardized mean difference)
+            </figcaption>
             <div className="mb-2 flex gap-4">
               <LegendChip color={COLORS.baseline} label="before matching" />
               <LegendChip color={COLORS.control} label="after matching" />
@@ -78,19 +81,20 @@ function Estimates({ results }: { results: Results }) {
                 <ReferenceLine y={0.1} {...referenceLine}
                   label={{ value: "0.1 target", position: "right", fill: COLORS.textSecondary, fontSize: 11 }} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: COLORS.gridline, fillOpacity: 0.4 }} />
-                <Bar dataKey="before" name="|SMD| before" fill={COLORS.baseline} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                <Bar dataKey="before" name="before matching" fill={COLORS.baseline} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                   <LabelList dataKey="before" {...valueLabel} />
                 </Bar>
-                <Bar dataKey="after" name="|SMD| after" fill={COLORS.control} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                <Bar dataKey="after" name="after matching" fill={COLORS.control} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                   <LabelList dataKey="after" {...valueLabel} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </figure>
         </div>
         <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-          Adoption and outcome share confounders, so the naive comparison is biased upward. Matching on the
-          propensity score compares like-for-like, recovering the true effect and shrinking |SMD|.
+          People who order and visit more choose the feature more often, and would spend more without it too.
+          Matching compares each of them with somebody who was just as likely to choose it. Differences that
+          nobody measured stay in the result.
         </p>
       </Card>
 

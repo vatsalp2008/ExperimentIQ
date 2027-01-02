@@ -525,7 +525,7 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
             f"Region vs. region = [bold]{s['region_vs_region']:+.2f}[/]  ← includes their old difference\n"
             f"DiD = [bold]{s['att']:+.2f}[/] (95% CI [{s['ci_lower']:.2f}, {s['ci_upper']:.2f}]); "
             f"parallel trends before the launch: p={s['parallel_trends_p']:.2f}\n"
-            f"[dim]Labeled synthetic scenario: a change launched in one of two regions in week "
+            f"[dim]Simulated: a change launched in one of two regions in week "
             f"{s['launch_week']}, weekly sales of {s['n_stores']} stores in each.[/]",
             title="Difference-in-Differences: a launch in one region",
             border_style="cyan",
@@ -538,15 +538,13 @@ def causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID):
     console.print(
         Panel(
             f"True effect (injected) = [bold]+{p['true_effect']:.1f}[/]\n"
-            f"Naive (confounded) estimate = [bold]{p['naive_estimate']:+.2f}[/]  ← biased upward\n"
-            f"PSM ATT = [bold]{p['att']:+.2f}[/] (95% CI [{p['ci_lower']:.2f}, {p['ci_upper']:.2f}]), "
-            f"matched on {p['n_treated']:,} treated units\n"
-            f"Covariate balance (SMD before→after): {balance}\n"
-            "[dim]Labeled synthetic observational scenario: adoption and outcome "
-            "share two confounders and the feature adds a fixed +8. The naive "
-            "comparison over-states it; PSM matches like-for-like, recovers the true "
-            "effect, and shrinks the covariate imbalance.[/]",
-            title="Propensity Score Matching (synthetic observational)",
+            f"Users vs. others = [bold]{p['naive_estimate']:+.2f}[/]  ← includes that they spend more anyway\n"
+            f"PSM = [bold]{p['att']:+.2f}[/] (95% CI [{p['ci_lower']:.2f}, {p['ci_upper']:.2f}]), "
+            f"from {p['n_treated']:,} matched users\n"
+            f"How far apart the groups are (standardized mean difference): {balance}\n"
+            "[dim]Simulated: people who order and visit more also choose the feature more often. "
+            "Matching compares each of them with somebody who was just as likely to.[/]",
+            title="Propensity Score Matching: a feature that people choose to use",
             border_style="cyan",
         )
     )

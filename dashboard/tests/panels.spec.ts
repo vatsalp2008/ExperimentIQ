@@ -66,8 +66,8 @@ test("matching finds the known effect, and says how sure it is", async ({ page }
   await page.goto("/#causal");
   const card = page.locator("section").filter({ hasText: "Propensity Score Matching" });
   await expect(card).toContainText("True effect+8.0");
-  await expect(card).toContainText(/Naive\+9\.\d\dconfounded/);
-  await expect(card).toContainText("PSM ATT+8.0895% CI [7.8, 8.3]");
+  await expect(card).toContainText(/Users vs others\+9\.\d\d/);
+  await expect(card).toContainText("PSM estimate+8.0895% CI [7.8, 8.3]");
 });
 
 test("the cluster example shows which test gets it wrong", async ({ page }) => {

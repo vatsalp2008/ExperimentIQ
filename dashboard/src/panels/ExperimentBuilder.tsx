@@ -317,7 +317,8 @@ function AssignmentLookup() {
         </table>
       ))}
       <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-        Users assigned by the assignment service show up here after <code>make sync-assignments</code>.
+        Users of the assignment service show up here while <code>make kafka-consume</code> is running, or
+        after <code>make sync-assignments</code>.
       </p>
     </Card>
   );

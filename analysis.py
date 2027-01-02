@@ -437,16 +437,17 @@ def run_causal_demo(experiment_id: str = DEMO_EXPERIMENT_ID) -> CausalDemoResult
     )
     did_res = did.difference_in_differences(long, outcome="y", unit_col="user")
 
-    # --- PSM: labeled synthetic observational scenario, known +8 effect. -----
+    # --- PSM: people chose for themselves whether to use a feature. Simulated, so the true
+    # effect on what they spend is known.
     rng = np.random.default_rng(0)
     n = 5000
-    x1, x2 = rng.normal(0, 1, n), rng.normal(0, 1, n)
-    t = (rng.random(n) < 1 / (1 + np.exp(-(0.8 * x1 + 0.5 * x2)))).astype(int)
+    orders, visits = rng.normal(0, 1, n), rng.normal(0, 1, n)
+    t = (rng.random(n) < 1 / (1 + np.exp(-(0.8 * orders + 0.5 * visits)))).astype(int)
     true_effect = 8.0
-    y = 2.0 * x1 + 1.0 * x2 + true_effect * t + rng.normal(0, 3, n)
-    obs = pd.DataFrame({"treated": t, "x1": x1, "x2": x2, "y": y})
+    y = 2.0 * orders + 1.0 * visits + true_effect * t + rng.normal(0, 3, n)
+    obs = pd.DataFrame({"treated": t, "past orders": orders, "past visits": visits, "y": y})
     naive = float(y[t == 1].mean() - y[t == 0].mean())
-    psm_res = psm.propensity_score_matching(obs, "treated", ["x1", "x2"], "y")
+    psm_res = psm.propensity_score_matching(obs, "treated", ["past orders", "past visits"], "y")
 
     return CausalDemoResult(
         did={
