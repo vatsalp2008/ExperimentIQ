@@ -76,7 +76,7 @@ others are called like the columns of `raw.events` in [schema.sql](../warehouse/
 Without an app, the simulator can do that for an experiment you have created:
 
 ```bash
-python cli.py kafka-produce exp_checkout_v2 --rate 10000      # messages per second
+.venv/bin/python cli.py kafka-produce exp_checkout_v2 --rate 10000      # messages per second
 ```
 
 **No event gets lost.** A message counts as read only once the warehouse has stored it, and

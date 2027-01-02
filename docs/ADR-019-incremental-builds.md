@@ -51,7 +51,7 @@ a model has changed, or that an experiment now ends on another day.
 - **The warehouse needs twice the space, and a build from scratch takes longer,** because the
   cleaned events are stored as well: 1.3 instead of 0.7 GB with 10 million events.
 - **A raw row that was edited by hand goes unnoticed.** Then run
-  `python cli.py dbt build --full-refresh`.
+  `.venv/bin/python cli.py dbt build --full-refresh`.
 - **Running dbt directly skips the comparison.** `make dbt-build`, the API and the command
   line all go through `dbt_build.py`.
 - **The marts are still built as a whole.** With 10 million events that takes 0.7 seconds.

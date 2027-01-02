@@ -15,8 +15,8 @@ The Builder's **Import data** card takes a file with events from your own app or
 The command line does the same:
 
 ```bash
-python cli.py import-data exp_checkout_v2 events.csv --dry-run      # only look
-python cli.py import-data exp_checkout_v2 events.csv \
+.venv/bin/python cli.py import-data exp_checkout_v2 events.csv --dry-run      # only look
+.venv/bin/python cli.py import-data exp_checkout_v2 events.csv \
     --column visitor=user_id --event checkout_done=purchase --group blue=control
 ```
 
@@ -49,7 +49,7 @@ Two checks with larger files:
 In the Builder or from the command line:
 
 ```bash
-python cli.py generate-data exp_checkout_v2 --scenario fading
+.venv/bin/python cli.py generate-data exp_checkout_v2 --scenario fading
 ```
 
 A scenario decides what the change does to users, so the right verdict is known in

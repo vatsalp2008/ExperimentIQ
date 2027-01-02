@@ -340,7 +340,7 @@ def generate_data(
         f"[green]Loaded[/] {loaded.n_events:,} events, {loaded.start_date:%Y-%m-%d} to "
         f"{loaded.end_date:%Y-%m-%d}. Given enough users, the right verdict is "
         f"[bold {color}]{title}[/].\n"
-        f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
+        f"Next: [bold].venv/bin/python cli.py run-experiment --experiment-id {experiment_id}[/]"
     )
     _record(experiment_id, f"generated data: {loaded.scenario.name}")
 
@@ -401,8 +401,8 @@ def import_data(
 
     _show_import(report)
     if not report.ready:
-        console.print("[red]Nothing was imported.[/] `python cli.py import-data --help` lists the "
-                      "options that settle this.")
+        console.print("[red]Nothing was imported.[/] `.venv/bin/python cli.py import-data --help` "
+                      "lists the options that settle this.")
         raise typer.Exit(1)
     if not report.saved:
         console.print("[green]Ready.[/] Without --dry-run, this would be imported.")
@@ -411,7 +411,7 @@ def import_data(
     console.print(
         f"[green]Imported[/] {report.saved.n_events:,} events and {report.saved.n_users:,} users"
         + (f". {known:,} events were there already" if known else "") + ".\n"
-        f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
+        f"Next: [bold].venv/bin/python cli.py run-experiment --experiment-id {experiment_id}[/]"
     )
     _record(experiment_id, f"imported {events.name}")
 
