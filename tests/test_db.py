@@ -3,6 +3,7 @@ whoever comes too early waits instead of failing."""
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
@@ -83,6 +84,25 @@ def test_readers_are_shut_in_when_they_connect_and_not_later(small_warehouse, mo
     assert configs == [{"enable_external_access": "false"}]
 
 
+def test_threads_take_turns_to_open_the_warehouse(small_warehouse, monkeypatch):
+    """Regression: DuckDB hands the second thread a database that the first is still setting
+    up. Then it can't read a data frame, which made an import fail now and then."""
+    connect, opening = duckdb.connect, threading.Lock()
+
+    def slow(*args, **options):
+        assert opening.acquire(blocking=False), "another thread is still opening it"
+        try:
+            time.sleep(0.01)
+            return connect(*args, **options)
+        finally:
+            opening.release()
+
+    monkeypatch.setattr(duckdb, "connect", slow)
+    with ThreadPoolExecutor() as pool:
+        for count in [pool.submit(_count_rows) for _ in range(8)]:
+            assert count.result(timeout=10) == 0
+
+
 def test_a_waiting_writer_goes_before_new_readers(small_warehouse):
     reading, finish = threading.Event(), threading.Event()
 
@@ -149,7 +169,7 @@ def test_another_program_is_waited_for_but_not_forever(small_warehouse, monkeypa
         other.wait()
 
 
-def test_a_warehouse_from_an_older_version_is_explained(small_warehouse):
+def test_a_warehouse_from_an_older_version_is_explained(small_warehouse, caplog):
     """Regression: after an update, a missing column was a bare error 500."""
     from api.main import app
 
@@ -161,6 +181,7 @@ def test_a_warehouse_from_an_older_version_is_explained(small_warehouse):
         response = client.get(missing)
         assert response.status_code == 503
         assert "make dbt-build" in response.json()["detail"]
+        assert f"{missing}: " in caplog.text        # with what DuckDB said
 
 
 def test_models_that_lack_a_new_column_are_explained_too(warehouse_copy):

@@ -84,6 +84,11 @@ class _ReadWriteLock:
 
 _lock = _ReadWriteLock()
 
+# All connections of a process share one database. A thread that asks for it while another
+# is still opening it gets it too early: without the function that reads pandas data. That
+# made one import in thousands fail, so threads take turns.
+_opening = threading.Lock()
+
 
 def _connect(path: Path, read_only: bool) -> duckdb.DuckDBPyConnection:
     if not path.exists():              # connecting to write would create an empty one
@@ -91,10 +96,11 @@ def _connect(path: Path, read_only: bool) -> duckdb.DuckDBPyConnection:
     deadline = time.monotonic() + OTHER_PROCESS_TIMEOUT_S
     while True:
         try:
-            return duckdb.connect(
-                str(path), read_only=read_only,
-                config=_READ_ONLY_CONFIG if read_only else {},
-            )
+            with _opening:
+                return duckdb.connect(
+                    str(path), read_only=read_only,
+                    config=_READ_ONLY_CONFIG if read_only else {},
+                )
         except duckdb.IOException as e:
             if "lock" not in str(e).lower():
                 raise

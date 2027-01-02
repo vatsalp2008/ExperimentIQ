@@ -1,6 +1,7 @@
 """ExperimentIQ FastAPI application."""
 from __future__ import annotations
 
+import logging
 import re
 
 import duckdb
@@ -12,6 +13,8 @@ from fastapi.responses import JSONResponse
 from api.routers import analytics, experiments, health, registry, results
 from api.ws import live_metrics, updates
 from db import OUTDATED, WarehouseUnavailable
+
+_log = logging.getLogger(__name__)
 
 # The React dashboard (Phase 4) runs on a different origin in dev. Vite may pick
 # any free port (5173, 5174, …), so allow any localhost origin in dev.
@@ -60,7 +63,8 @@ def warehouse_unavailable(_: Request, error: WarehouseUnavailable) -> JSONRespon
 
 @app.exception_handler(duckdb.BinderException)
 @app.exception_handler(duckdb.CatalogException)
-def warehouse_outdated(_: Request, error: duckdb.Error) -> JSONResponse:
+def warehouse_outdated(request: Request, error: duckdb.Error) -> JSONResponse:
+    _log.warning("%s: %s", request.url.path, error)      # in case it has another reason
     return JSONResponse(status_code=503, content={"detail": OUTDATED})
 
 
