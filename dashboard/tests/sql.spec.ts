@@ -1,0 +1,44 @@
+import { expect, test } from "./setup.ts";
+
+test.beforeEach(({ page }) => page.goto("/#sql"));
+
+test("every ready-made query runs and can be explained", async ({ page }) => {
+  const queries = page.getByRole("heading", { name: "Query explorer" }).locator("../..").getByRole("button")
+    .filter({ hasNotText: /^(Run|Explain)$/ });
+  await expect(queries).not.toHaveCount(0);
+  for (const query of await queries.all()) {
+    await query.click();
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(page.getByText(/^\d+ rows · \d+ ms$/)).toBeVisible();
+    await page.getByRole("button", { name: "Explain", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Query plan" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "scan" }).first()).toBeVisible();
+  }
+});
+
+test("the daily query returns a row per day and group", async ({ page }) => {
+  await page.getByRole("button", { name: "Daily conversion by variant" }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText(/^42 rows/)).toBeVisible();
+  await expect(page.getByRole("row").nth(1)).toContainText(/2026-06-01.*control.*0\.\d+/);
+});
+
+test("mistakes and forbidden statements are explained", async ({ page, allow }) => {
+  allow(/status of 4(00|22)/);     // a mistake, and a forbidden statement
+  const ask = async (sql: string) => {
+    await page.getByLabel("SQL query").fill(sql);
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+  };
+  await ask("select * from nowhere");
+  await expect(page.getByRole("alert")).toContainText("nowhere does not exist");
+  await ask("drop table raw.events");
+  await expect(page.getByRole("alert")).toContainText("read-only");
+});
+
+test("the benchmark compares both ways and opens its queries", async ({ page }) => {
+  await expect(page.getByText(/^[\d.]+× faster$/)).toBeVisible();
+  await page.getByRole("button", { name: "Open query" }).first().click();
+  await expect(page.getByLabel("SQL query")).toHaveValue(/raw\.events/);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText(/rows.* · \d+ ms$/)).toBeVisible();
+});

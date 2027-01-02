@@ -12,7 +12,7 @@ DBT_ENV   := EXPERIMENTIQ_DUCKDB=$(DUCKDB) DBT_PROFILES_DIR=$(CURDIR)/$(DBT_DIR)
         run-experiment results sql-benchmark causal-demo power test demo \
         api up down assignments sync-assignments \
         kafka-seed kafka-produce kafka-consume kafka-roundtrip \
-        dashboard dashboard-install
+        dashboard dashboard-install dashboard-test
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -103,3 +103,7 @@ dashboard-install:  ## Install dashboard npm dependencies
 
 dashboard:  ## Start the React dashboard dev server (needs `make api` running)
 	cd dashboard && npm run dev
+
+# The browser is downloaded once, to a folder outside the project.
+dashboard-test:  ## Operate the dashboard in a browser, with an API and data of its own
+	cd dashboard && npx playwright install --only-shell chromium && npm test

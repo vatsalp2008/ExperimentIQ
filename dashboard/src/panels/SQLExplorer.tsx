@@ -62,6 +62,7 @@ type Answer =
 
 export default function SQLExplorer() {
   const selectedId = useStore((s) => s.selectedId) ?? "";
+  const starting = useStore((s) => s.loading && !s.selectedId); // the templates need the experiment
   const [template, setTemplate] = useState(TEMPLATES[0]);
   const [typed, setTyped] = useState<string | null>(null); // null: the template as it is
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -123,8 +124,8 @@ export default function SQLExplorer() {
           style={{ borderColor: "var(--border)", background: "var(--surface-1)", color: "var(--text-primary)" }}
         />
         <div className="mt-2 flex items-center gap-3">
-          <Button onClick={run} disabled={busy}>Run</Button>
-          <Button onClick={explain} disabled={busy} secondary>Explain</Button>
+          <Button onClick={run} disabled={busy || starting}>Run</Button>
+          <Button onClick={explain} disabled={busy || starting} secondary>Explain</Button>
           {answer?.kind === "rows" && (
             <span className="text-xs tabular" style={{ color: "var(--text-muted)" }}>
               {answer.result.row_count} rows{answer.result.truncated ? " (truncated)" : ""} · {answer.ms.toFixed(0)} ms

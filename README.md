@@ -197,6 +197,7 @@ palette (control = blue, treatment = orange; status colors ship with icon+label)
 make api               # terminal A: backend on :8000
 make dashboard-install # once
 make dashboard         # terminal B: Vite dev server (opens on :5173+)
+make dashboard-test    # operates it in a real browser, with an API and data of its own
 ```
 
 Panels: **Builder** (create experiments with their metrics and guardrails, generate
@@ -310,6 +311,7 @@ make run-experiment   # full statistical readout
 make sql-benchmark    # naive vs. mart query timing
 make causal-demo      # DiD + PSM
 make test             # the full test suite
+make dashboard-test   # the dashboard in a real browser
 make dbt-docs         # lineage graph
 ```
 
@@ -329,7 +331,7 @@ experimentiq/
 ├── api/                  # FastAPI backend: routers/, ws/, schemas
 ├── dashboard/            # React 19 + TS dashboard (Vite, Tailwind, Zustand, Recharts)
 ├── tests/                # oracle-checked pytest suite (stats, API, services)
-├── .github/workflows/    # CI: tests with all services, dbt build, dashboard lint + build
+├── .github/workflows/    # CI: tests with all services, dashboard lint, build and browser tests
 ├── analysis.py           # orchestration (shared by CLI and API)
 ├── cli.py                # Typer CLI
 ├── benchmark.py          # raw-events vs. mart timing (shared by CLI and API)
