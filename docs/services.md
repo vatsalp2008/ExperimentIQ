@@ -69,8 +69,8 @@ sends its events to the topic `raw-events`, as JSON. The first four fields are n
 others are called like the columns of `raw.events` in [schema.sql](../warehouse/schema.sql).
 
 ```json
-{"event_id": "5f0c2a", "user_id": "alice", "event_type": "purchase", "ts": "2026-06-10T10:00:00Z",
- "revenue": 25}
+{"event_id": "5f0c2a", "user_id": "alice", "event_type": "purchase",
+ "ts": "2026-06-10T10:00:00Z", "revenue": 25}
 ```
 
 Without an app, the simulator can do that for an experiment you have created:
