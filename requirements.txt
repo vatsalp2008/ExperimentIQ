@@ -260,7 +260,9 @@ python-dotenv==1.2.5
     #   mlflow-skinny
     #   uvicorn
 python-multipart==0.0.37
-    # via mlflow-skinny
+    # via
+    #   -r requirements.in
+    #   mlflow-skinny
 python-slugify==10.0.1
     # via agate
 pytimeparse==1.1.10

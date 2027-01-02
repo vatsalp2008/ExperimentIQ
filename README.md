@@ -3,12 +3,12 @@
 [![CI](https://github.com/vatsalp2008/ExperimentIQ/actions/workflows/ci.yml/badge.svg)](https://github.com/vatsalp2008/ExperimentIQ/actions/workflows/ci.yml)
 
 **End-to-end A/B testing & causal-inference platform with a SQL-native analytics
-backbone.** ExperimentIQ takes an experiment from synthetic event generation
+backbone.** ExperimentIQ takes an experiment from its events, simulated or your own,
 through a dbt transformation layer to a statistically rigorous readout —
 CUPED variance reduction, sequential testing, SRM hard-blocks, delta-method ratio
 metrics, novelty detection, and causal inference (DiD + PSM).
 
-> **Status:** works end to end — simulator → DuckDB (directly, or streamed through
+> **Status:** works end to end — simulator or file → DuckDB (directly, or streamed through
 > Kafka) → dbt → statistics → API and six-panel dashboard. All of that needs nothing but
 > DuckDB. Optional services in Docker add streaming (Kafka), an assignment service
 > (Postgres, Redis) and a history of readouts (MLflow). DuckDB is the only
@@ -25,11 +25,14 @@ metrics, novelty detection, and causal inference (DiD + PSM).
   novelty decay, seasonality, bots, late      │     experiments / user_covariates
   arrivals                                    │           │
                                               │           │
+[Your own events] ──── import-data ───────────┤           │
+  CSV, Parquet or JSON                        │           │
+                                              │           │
 [Assignment service] ── sync-assignments ─────┘           │
   log in Postgres, settings cached in Redis               ▼
                                               [dbt transformation layer]
                                               staging → intermediate → marts
-                                              (14 models, 24 data tests)
+                                              (15 models, 24 data tests)
                                                           │
                                                           ▼
                                               [Statistical engine]  ◄── CLI / analysis.py
@@ -140,7 +143,45 @@ Create one in the dashboard's **Builder** or with `POST /experiments`. You choos
 primary metric, the guardrails, the traffic split and the smallest change worth
 finding. It can be limited to some users: countries, devices, or accounts up to a certain
 age ("new users only" is 0 days). A new experiment has no data, so the next step is to
-simulate some, in the Builder or from the command line:
+import or simulate some.
+
+### Real events
+
+The Builder's **Import data** card takes a file with events from your own app or shop. So
+does the command line:
+
+```bash
+python cli.py import-data exp_checkout_v2 events.csv --dry-run      # only look
+python cli.py import-data exp_checkout_v2 events.csv \
+    --column visitor=user_id --event checkout_done=purchase --group blue=control
+```
+
+The file can be CSV, Parquet or JSON, with one row per event: a user, the event's name and
+the time. Everybody's group can be another column, a second file, or come from the
+[assignment service](#assignment-service). Revenue, sessions, devices, load times and so on
+are used if they are there. Common names are recognized, and you say what the others mean.
+
+Nothing is written before the file has been checked. You see what was recognized, which
+rows have problems, how many users each group has and which metrics will be missing. Then
+it is everything or nothing, and importing a file twice adds nothing. If the events go back
+to the 14 days before the experiment, CUPED uses what each user spent then
+([ADR-018](docs/ADR-018-import.md)).
+
+Two checks with larger files:
+
+- **The demo, exported under other names and imported again:** the same result for all nine
+  metrics, for the traffic split and for every single day.
+- **[Search logs published by Wikimedia](https://github.com/wikimedia-research/Discovery-Hiring-Analyst-2016)**
+  (400,165 rows): group a clicks on 36.1% of its result pages and group b on 15.5%, as a
+  separate query on the file confirms. The verdict is still *invalid*. The groups have
+  29,427 and 38,586 users, which is not what a 50/50 split looks like. The description
+  doesn't say which split was intended.
+
+1.2 million events take about 9 seconds, including the dbt models.
+
+### Simulated events
+
+In the Builder or from the command line:
 
 ```bash
 python cli.py generate-data exp_checkout_v2 --scenario fading
@@ -179,6 +220,7 @@ docs at `/docs`). Backed by the same DuckDB warehouse — no extra services.
 | GET | `/experiments` · `/experiments/{id}` | List / fetch experiment config |
 | POST | `/experiments` | Create an experiment (status `draft`) |
 | POST | `/experiments/{id}/{start\|stop\|archive}` | Lifecycle transition |
+| POST | `/experiments/{id}/import` | Check a file with real events. With `dry_run=false`: import it, then rebuild the dbt models |
 | POST | `/experiments/{id}/data` | Simulate users and events, then rebuild the dbt models |
 | GET | `/results/{id}` | Full statistical readout: every metric with its role, SRM, power, novelty, verdict |
 | GET | `/results/{id}/sequential` | The primary metric after every day, against the planned interim looks |
@@ -209,7 +251,7 @@ make dashboard-test    # operates it in a real browser, with an API and data of 
 ```
 
 Panels: **Builder** (create experiments with their metrics, guardrails and targeting
-rules, generate data for them, lifecycle actions, power calculator, user lookup),
+rules, import or generate their data, lifecycle actions, power calculator, user lookup),
 **Live Results** (the verdict with its checks, every metric by role on one shared
 scale, results with and without CUPED, when the experiment could have been stopped, a
 power meter, a frequentist-vs-Bayesian comparison, live WebSocket replay), **Diagnostics** (SRM,
@@ -353,6 +395,8 @@ experimentiq/
 ├── query_plan.py         # what DuckDB did to answer a query, for any DuckDB version
 ├── registry.py           # experiment version history
 ├── tracking.py           # keeps readouts as runs in MLflow
+├── event_import.py       # real events for experiments you create
+├── table_files.py        # reads CSV, Parquet and JSON files
 ├── experiment_data.py    # simulated data for experiments you create
 ├── db.py                 # every DuckDB connection: many readers or one writer
 ├── dbt_build.py          # runs dbt from Python
@@ -383,6 +427,7 @@ experimentiq/
 15. [MLflow keeps the readouts that matter](docs/ADR-015-mlflow.md)
 16. [Load times and errors: percentiles, and lower is better](docs/ADR-016-load-times.md)
 17. [Targeting rules decide who takes part, before anybody gets a group](docs/ADR-017-targeting-rules.md)
+18. [Imported events are checked first, then it is all or nothing](docs/ADR-018-import.md)
 
 ---
 

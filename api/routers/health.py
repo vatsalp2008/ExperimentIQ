@@ -61,7 +61,10 @@ def late_arrivals(experiment_id: str):
             [experiment_id],
         ).fetchall()
     if not rows:
-        raise HTTPException(status_code=404, detail=f"no events for experiment '{experiment_id}'")
+        raise HTTPException(
+            status_code=404,
+            detail=f"no arrival times are known for the events of experiment '{experiment_id}'",
+        )
 
     totals: dict[str, list[int]] = {}
     for _, variant, total, late, _ in rows:

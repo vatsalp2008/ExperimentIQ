@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import {
-  api, type DataLoaded, type DataRequest, type Experiment, type Results, type TimeseriesPoint,
-} from "./api";
+import { api, type Experiment, type Results, type TimeseriesPoint } from "./api";
+
+type How = "generate" | "import";
 
 interface State {
   experiments: Experiment[];
@@ -11,14 +11,14 @@ interface State {
   timeseries: TimeseriesPoint[];
   warehouseReady: boolean;
   loading: boolean;
-  generating: string | null; // the experiment whose data is being made
+  working: { id: string; how: How } | null; // the experiment that is getting data
   error: string | null;
 
   init: () => Promise<void>;
   select: (id: string) => Promise<void>;
   refreshExperiments: () => Promise<void>;
   loadAnalysis: (id: string) => Promise<void>;
-  generateData: (id: string, body: DataRequest) => Promise<DataLoaded>;
+  fill: <T>(id: string, how: How, load: () => Promise<T>) => Promise<T>;
 }
 
 export const useStore = create<State>((set, get) => ({
@@ -29,7 +29,7 @@ export const useStore = create<State>((set, get) => ({
   timeseries: [],
   warehouseReady: false,
   loading: false,
-  generating: null,
+  working: null,
   error: null,
 
   init: async () => {
@@ -69,16 +69,16 @@ export const useStore = create<State>((set, get) => ({
     });
   },
 
-  // Lives here and not in the form, so it keeps going when the tab is changed.
-  generateData: async (id, body) => {
-    set({ generating: id });
+  // Lives here and not in the forms, so it keeps going when the tab is changed.
+  fill: async (id, how, load) => {
+    set({ working: { id, how } });
     try {
-      const loaded = await api.generateData(id, body);
+      const loaded = await load();
       await get().refreshExperiments();
       if (get().selectedId === id) await get().loadAnalysis(id);
       return loaded;
     } finally {
-      set({ generating: null });
+      set({ working: null });
     }
   },
 }));

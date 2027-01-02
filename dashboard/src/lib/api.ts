@@ -1,4 +1,5 @@
 // Typed client for the ExperimentIQ FastAPI backend.
+import type { ImportOptions, ImportReport } from "./importing";
 import type { Reasons, Targeting } from "./targeting";
 
 export const API_BASE =
@@ -352,6 +353,17 @@ export const api = {
     req<Experiment>("/experiments", { method: "POST", body: JSON.stringify(body) }),
   generateData: (id: string, body: DataRequest) =>
     req<DataLoaded>(`/experiments/${id}/data`, { method: "POST", body: JSON.stringify(body) }),
+  importEvents: (
+    id: string, events: File, assignments: File | null, options: ImportOptions, dryRun: boolean,
+  ) => {
+    const body = new FormData();
+    body.append("events", events);
+    if (assignments) body.append("assignments", assignments);
+    body.append("options", JSON.stringify(options));
+    body.append("dry_run", String(dryRun));
+    // No headers: the browser says itself how it separates the files.
+    return req<ImportReport>(`/experiments/${id}/import`, { method: "POST", body, headers: {} });
+  },
   metrics: () => req<MetricInfo[]>("/meta/metrics"),
   scenarios: () => req<Scenario[]>("/meta/scenarios"),
   transition: (id: string, action: "start" | "stop" | "archive") =>

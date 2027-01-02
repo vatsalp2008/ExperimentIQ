@@ -155,8 +155,7 @@ def always_valid_pvalue(
     if se2 <= 0 or tau2 <= 0:
         return 1.0
 
-    # Mixture likelihood ratio against a N(0, tau2) prior on the effect.
-    lr = np.sqrt(se2 / (se2 + tau2)) * np.exp(
-        diff ** 2 * tau2 / (2 * se2 * (se2 + tau2))
-    )
-    return float(min(1.0, 1.0 / lr))
+    # Mixture likelihood ratio against a N(0, tau2) prior on the effect. As a logarithm,
+    # because the ratio itself can be too large for a float.
+    log_ratio = 0.5 * np.log(se2 / (se2 + tau2)) + diff ** 2 * tau2 / (2 * se2 * (se2 + tau2))
+    return float(np.exp(-max(log_ratio, 0.0)))

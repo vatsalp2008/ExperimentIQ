@@ -33,5 +33,8 @@ const ATTRIBUTES: Record<string, string> = {
 
 export const describeReasons = (reasons: Reasons): string =>
   Object.entries(reasons)
-    .map(([name, value]) => (name in ATTRIBUTES ? `${ATTRIBUTES[name]}: ${value ?? "unknown"}` : "open to everybody"))
+    .map(([name, value]) => {
+      if (name in ATTRIBUTES) return `${ATTRIBUTES[name]}: ${value ?? "unknown"}`;
+      return name === "imported" ? "imported from a file" : "open to everybody";
+    })
     .join(", ");

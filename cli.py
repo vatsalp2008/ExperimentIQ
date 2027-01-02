@@ -4,6 +4,7 @@
     python cli.py dbt build         # raw layer -> models, with data tests
     python cli.py run-experiment    # full statistical readout for the demo experiment
     python cli.py generate-data     # simulated data for an experiment you created
+    python cli.py import-data       # real events from a CSV, Parquet or JSON file
     python cli.py sql-benchmark     # naive vs. mart query timing
     python cli.py sync-assignments  # Postgres assignment log -> warehouse
     python cli.py causal-demo       # DiD + PSM on the warehouse
@@ -12,10 +13,15 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
+from typing import get_args
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from typer.core import TyperGroup
@@ -24,8 +30,10 @@ from config import DEMO_EXPERIMENT_ID, DUCKDB_PATH
 import analysis
 import benchmark
 import dbt_build
+import event_import
 import experiment_data
 import tracking
+from assignment_service.models import EventType
 from db import WarehouseUnavailable, read_conn
 from simulator.ecommerce_simulator import (
     SimConfig,
@@ -279,6 +287,128 @@ def generate_data(
         f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
     )
     _record(experiment_id, f"generated data: {loaded.scenario.name}")
+
+
+@app.command("import-data")
+def import_data(
+    experiment_id: str,
+    events: Path = typer.Argument(..., exists=True, dir_okay=False, help="CSV, Parquet or JSON."),
+    assignments: Path = typer.Option(
+        None, exists=True, dir_okay=False,
+        help="A second file with every user's group, if the events don't say it."),
+    column: list[str] = typer.Option(
+        [], metavar="THEIRS=OURS", help="What a column is, such as visitor=user_id. =event_id: "
+        f"there is no such column. Ours are {', '.join(event_import.EVENT_COLUMNS)}."),
+    assignment_column: list[str] = typer.Option(
+        [], metavar="THEIRS=OURS", help="The same for the second file. Ours are "
+        f"{', '.join(event_import.ASSIGNMENT_COLUMNS)}."),
+    event: list[str] = typer.Option(
+        [], metavar="THEIRS=OURS", help="What an event is, such as order_done=purchase. scroll=: "
+        f"leave it out. Ours are {', '.join(get_args(EventType))}."),
+    group: list[str] = typer.Option(
+        [], metavar="THEIRS=OURS", help="Which group is which, such as blue=control. red=: leave "
+        "it out."),
+    first_day: datetime = typer.Option(
+        None, formats=["%Y-%m-%d"], help="Of the experiment. What came before is history."),
+    last_day: datetime = typer.Option(None, formats=["%Y-%m-%d"]),
+    day_first: bool = typer.Option(
+        None, "--day-first/--month-first", help="What a date such as 6/1/2026 starts with."),
+    skip_bad_rows: bool = typer.Option(False, help="Leave out the rows that have a problem."),
+    add: bool = typer.Option(
+        None, "--add/--replace", help="If the experiment has data already."),
+    dry_run: bool = typer.Option(False, help="Only check the files."),
+):
+    """Import real events for an experiment you created, and build its marts.
+
+    The files are checked first. If something has to be settled, nothing is written.
+    """
+    try:
+        options = event_import.ImportOptions(
+            columns={ours: theirs for theirs, ours in _pairs(column)},
+            assignment_columns={ours: theirs for theirs, ours in _pairs(assignment_column)},
+            events=dict(_pairs(event)), groups=dict(_pairs(group)),
+            first_day=first_day and first_day.date(), last_day=last_day and last_day.date(),
+            date_order=None if day_first is None else "day_first" if day_first else "month_first",
+            existing=None if add is None else "add" if add else "replace",
+            skip_bad_rows=skip_bad_rows,
+        )
+    except ValidationError as e:
+        raise typer.BadParameter("; ".join(f"{p['loc'][1]}: {p['msg']}" for p in e.errors()))
+    run = event_import.check if dry_run else event_import.import_data
+    try:
+        report = run(experiment_id, events, assignments, options)
+    except event_import.NotReady as e:
+        report = e.report
+    except (ValueError, experiment_data.DataExistsError) as e:
+        console.print(f"[red]{escape(str(e))}[/]")
+        raise typer.Exit(1)
+
+    _show_import(report)
+    if not report.ready:
+        console.print("[red]Nothing was imported.[/] `python cli.py import-data --help` lists the "
+                      "options that settle this.")
+        raise typer.Exit(1)
+    if not report.saved:
+        console.print("[green]Ready.[/] Without --dry-run, this would be imported.")
+        return
+    known = report.saved.n_known_events
+    console.print(
+        f"[green]Imported[/] {report.saved.n_events:,} events and {report.saved.n_users:,} users"
+        + (f". {known:,} events were there already" if known else "") + ".\n"
+        f"Next: [bold]python cli.py run-experiment --experiment-id {experiment_id}[/]"
+    )
+    _record(experiment_id, f"imported {events.name}")
+
+
+def _pairs(texts: list[str]) -> list[tuple[str, str]]:
+    """``["blue=control"]`` -> ``[("blue", "control")]``"""
+    if wrong := [text for text in texts if "=" not in text]:
+        raise typer.BadParameter(f"there is no = in '{wrong[0]}'")
+    return [(theirs, ours) for theirs, _, ours in (text.rpartition("=") for text in texts)]
+
+
+def _show_import(report: event_import.ImportReport) -> None:
+    for columns, found, title in (
+        (report.all_columns, report.columns, "Events"),
+        (report.all_assignment_columns, report.assignment_columns, "Groups"),
+    ):
+        if not columns:
+            continue
+        table = Table(title=f"{title}: columns", title_justify="left")
+        table.add_column("Here")
+        table.add_column("In the file")
+        for ours, theirs in found.items():
+            table.add_row(ours, escape(theirs))
+        console.print(table)
+        if unused := [c for c in columns if c not in found.values()]:
+            console.print(f"[dim]Not used: {escape(', '.join(unused))}[/]")
+
+    for found, title, unit in (
+        (report.events, "Event", "Rows"), (report.groups, "Group", "Users"),
+    ):
+        if not found:
+            continue
+        table = Table()
+        table.add_column(f"{title} in the file")
+        table.add_column(unit, justify="right")
+        table.add_column("Here")
+        for f in found:
+            table.add_row(escape(f.name), f"{f.count:,}",
+                          f.means or ("[yellow]not known[/]" if f.means is None else "left out"))
+        console.print(table)
+
+    if report.n_events:
+        console.print(
+            f"{report.n_events:,} events of {report.n_control:,} users in control and "
+            f"{report.n_treatment:,} in treatment, {report.first_event:%Y-%m-%d} to "
+            f"{report.last_event:%Y-%m-%d}."
+            + (f" {report.n_earlier_events:,} more are from before they took part."
+               if report.n_earlier_events else ""))
+    for texts, mark in (
+        (report.notes, "[dim]·[/]"), (report.bad_rows, "[yellow]![/]"), (report.problems, "[red]✗[/]"),
+    ):
+        for text in texts:
+            console.print(f"{mark} {escape(text)}", soft_wrap=True)
 
 
 @app.command()

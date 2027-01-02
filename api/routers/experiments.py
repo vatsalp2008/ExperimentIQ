@@ -1,8 +1,17 @@
 """Experiment CRUD + lifecycle endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+import shutil
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Annotated
 
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+
+import event_import
 import experiment_data
 import tracking
 from api.schemas import (
@@ -126,6 +135,53 @@ def generate_data(experiment_id: str, payload: DataRequest, after_answering: Bac
         n_users=loaded.n_users, n_events=loaded.n_events,
         start_date=loaded.start_date, end_date=loaded.end_date,
     )
+
+
+@contextmanager
+def _on_disk(*uploads: UploadFile | None):
+    """The files under their own names, for as long as they are needed."""
+    with TemporaryDirectory(prefix="experimentiq-upload-") as folder:
+        paths = []
+        for i, upload in enumerate(uploads):
+            if upload is None:
+                continue
+            path = Path(folder, str(i), Path(upload.filename or "").name.strip(".") or "file")
+            path.parent.mkdir()
+            with path.open("wb") as file:
+                shutil.copyfileobj(upload.file, file)
+            paths.append(path)
+        yield paths
+
+
+@router.post("/{experiment_id}/import", response_model=event_import.ImportReport)
+def import_events(
+    experiment_id: str, after_answering: BackgroundTasks,
+    events: UploadFile, assignments: UploadFile | None = None,
+    options: Annotated[str, Form(description="ImportOptions as JSON")] = "{}",
+    dry_run: Annotated[bool, Form()] = True,
+):
+    """Check a file with real events (CSV, Parquet or JSON). Without ``dry_run``, also
+    import it and rebuild the dbt models. ``assignments`` is a second file that says who is
+    in which group, for when the events don't.
+    """
+    get_experiment(experiment_id)          # 404 if there is no such experiment
+    try:
+        chosen = event_import.ImportOptions.model_validate_json(options)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors())
+    run = event_import.check if dry_run else event_import.import_data
+    try:
+        with _on_disk(events, assignments) as paths:
+            report = run(experiment_id, *paths, options=chosen)
+    except experiment_data.DataExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:                # the file, or what is in it
+        raise HTTPException(status_code=422, detail=str(e))
+    except DbtBuildError as e:
+        raise HTTPException(status_code=500, detail=f"The dbt build failed: {e}")
+    if report.saved:
+        after_answering.add_task(tracking.record, experiment_id, f"imported {events.filename}")
+    return report
 
 
 _TRANSITIONS = {"start": "running", "stop": "stopped", "archive": "archived"}

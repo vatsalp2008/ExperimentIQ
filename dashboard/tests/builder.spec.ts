@@ -13,7 +13,7 @@ test("an experiment goes from an idea to a verdict", async ({ page, allow }) => 
     await page.getByLabel("Name").fill("Shorter checkout");
     await page.getByRole("checkbox", { name: "Click-through rate" }).check();
     await create.click();
-    await expect(page.getByText("Created exp_shorter. Generate data for it below.")).toBeVisible();
+    await expect(page.getByText("Created exp_shorter. Generate or import its data below.")).toBeVisible();
     await expect(entry).toContainText("draft");
     await expect(entry).toContainText("no data yet");
   });
@@ -28,7 +28,7 @@ test("an experiment goes from an idea to a verdict", async ({ page, allow }) => 
   await test.step("without data, its results point to the Builder", async () => {
     await page.getByRole("link", { name: "Live Results" }).click();
     await expect(page.getByText("Shorter checkout has no data yet.")).toBeVisible();
-    await page.getByRole("link", { name: "Generate some in the Builder" }).click();
+    await page.getByRole("link", { name: "Import or generate some in the Builder" }).click();
   });
 
   await test.step("generate data", async () => {

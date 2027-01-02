@@ -95,6 +95,19 @@ def test_always_valid_pvalue_not_significant_under_null():
     assert false_positives <= 4  # well under the ~5% fixed-horizon rate
 
 
+def test_always_valid_pvalue_of_a_huge_effect(recwarn):
+    """Regression: the evidence was too large for a float, which gave a warning."""
+    rng = np.random.default_rng(0)
+    a = rng.normal(0, 1, 50_000)
+    assert sequential.always_valid_pvalue(a, a + 1) == 0
+    assert not recwarn.list
+
+
+def test_always_valid_pvalue_of_no_effect_is_one():
+    a = np.random.default_rng(0).normal(0, 1, 1000)
+    assert sequential.always_valid_pvalue(a, a[::-1]) == 1
+
+
 def test_always_valid_pvalue_detects_real_effect():
     rng = np.random.default_rng(0)
     a = rng.normal(0, 1, 5000)

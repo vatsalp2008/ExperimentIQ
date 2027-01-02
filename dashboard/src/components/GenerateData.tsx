@@ -6,7 +6,7 @@ import { Badge, Button, Card, Field } from "./ui";
 
 // Simulated users and events for one experiment, with a known right answer.
 export function GenerateData({ experiment }: { experiment: Experiment }) {
-  const { generating, generateData } = useStore();
+  const { working, fill } = useStore();
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [form, setForm] = useState({ scenario: "winner", n_users: 50_000, n_days: 21 });
   const [replace, setReplace] = useState(false);
@@ -18,13 +18,14 @@ export function GenerateData({ experiment }: { experiment: Experiment }) {
   const scenario = scenarios.find((s) => s.name === form.scenario);
   const verdict = scenario && VERDICTS[scenario.expected_verdict];
   const hasData = experiment.assigned_users > 0;
-  const busy = generating !== null;
+  const busy = working?.how === "generate";
 
   async function generate() {
     setDone(null);
     setError(null);
     try {
-      const loaded = await generateData(experiment.experiment_id, { ...form, replace });
+      const id = experiment.experiment_id;
+      const loaded = await fill(id, "generate", () => api.generateData(id, { ...form, replace }));
       setDone(`Loaded ${loaded.n_events.toLocaleString()} events from ${loaded.n_users.toLocaleString()} users.`);
       setReplace(false);
     } catch (e) {
@@ -63,7 +64,7 @@ export function GenerateData({ experiment }: { experiment: Experiment }) {
             Delete the current data of {experiment.assigned_users.toLocaleString()} users and start over
           </label>
         )}
-        <Button onClick={generate} disabled={busy || (hasData && !replace)}>
+        <Button onClick={generate} disabled={working !== null || (hasData && !replace)}>
           {busy ? "Generating…" : "Generate data"}
         </Button>
         <p aria-live="polite" className="text-xs" style={{ color: "var(--text-secondary)" }}>

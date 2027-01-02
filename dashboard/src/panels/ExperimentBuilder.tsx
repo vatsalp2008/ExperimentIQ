@@ -4,6 +4,7 @@ import {
 } from "../lib/api";
 import { useStore } from "../lib/store";
 import { GenerateData } from "../components/GenerateData";
+import { ImportData } from "../components/ImportData";
 import { Badge, Button, Card, Empty, Field } from "../components/ui";
 import { NO_RULES, describeReasons, describeRules, toTargeting } from "../lib/targeting";
 import { COLORS, inputProps, variantColor } from "../lib/theme";
@@ -208,7 +209,7 @@ function CreateForm({ metrics }: { metrics: MetricInfo[] }) {
         </Button>
         <p aria-live="polite" className="text-xs" style={{ color: "var(--text-secondary)" }}>
           {error && <span style={{ color: COLORS.critical }}>{error}</span>}
-          {!error && created && created === selectedId && `Created ${created}. Generate data for it below.`}
+          {!error && created && created === selectedId && `Created ${created}. Generate or import its data below.`}
         </p>
       </div>
     </Card>
@@ -337,6 +338,7 @@ export default function ExperimentBuilder() {
       <div className="flex flex-col gap-5">
         <CreateForm metrics={metrics} />
         {experiment && <GenerateData key={experiment.experiment_id} experiment={experiment} />}
+        {experiment && <ImportData key={`import-${experiment.experiment_id}`} experiment={experiment} />}
       </div>
     </div>
   );

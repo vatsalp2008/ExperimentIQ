@@ -98,7 +98,7 @@ def load(
     end = start + timedelta(days=n_days)
     with experiment_change(experiment_id) as con:
         if replace:
-            _delete(con, experiment_id)
+            delete(con, experiment_id)
         else:
             _refuse_if_loaded(con, experiment_id)   # again: simulating took a while
         insert(con, "user_covariates", covariates)
@@ -139,7 +139,9 @@ def _refuse_if_loaded(con: duckdb.DuckDBPyConnection, experiment_id: str) -> Non
         raise DataExistsError(f"'{experiment_id}' already has data from {n:,} users")
 
 
-def _delete(con: duckdb.DuckDBPyConnection, experiment_id: str) -> None:
+def delete(
+    con: duckdb.DuckDBPyConnection, experiment_id: str, keep_assignments: bool = False
+) -> None:
     """Remove an experiment's assignments, and everything about the users who are in
     no other experiment."""
     con.execute(
@@ -150,5 +152,6 @@ def _delete(con: duckdb.DuckDBPyConnection, experiment_id: str) -> None:
     )
     for table in ("events", "user_covariates"):
         con.execute(f"delete from raw.{table} where user_id in (from only_here)")
-    con.execute("delete from raw.assignments where experiment_id = ?", [experiment_id])
+    if not keep_assignments:
+        con.execute("delete from raw.assignments where experiment_id = ?", [experiment_id])
     con.execute("drop table only_here")
