@@ -1,32 +1,35 @@
--- Per-user conversion funnel per experiment, respecting the first occurrence of
--- each step (SQL-optimization showcase, Challenge 3).
+-- How far each user got: page view, click, cart, purchase. A step counts only if it came
+-- after the one before, so a purchase from before the first click says nothing about clicks.
 
-with ordered_events as (
+with users as (
     select
-        user_id,
         experiment_id,
+        user_id,
         variant,
-        event_type,
-        event_ts,
-        row_number() over (
-            partition by user_id, experiment_id, event_type
-            order by event_ts
-        ) as event_rank
+        min(event_ts) filter (event_type = 'pageview') as viewed_at,
+        list(event_ts) filter (event_type = 'click') as clicks,
+        list(event_ts) filter (event_type = 'add_to_cart') as carts,
+        max(event_ts) filter (event_type = 'purchase') as last_purchase_at
     from {{ ref('int_experiment_users') }}
+    group by all
 ),
 
-funnel_steps as (
-    select
-        user_id,
-        experiment_id,
-        variant,
-        max(case when event_type = 'pageview'    then 1 else 0 end) as reached_pageview,
-        max(case when event_type = 'click'       then 1 else 0 end) as reached_click,
-        max(case when event_type = 'add_to_cart' then 1 else 0 end) as reached_cart,
-        max(case when event_type = 'purchase'    then 1 else 0 end) as reached_purchase
-    from ordered_events
-    where event_rank = 1   -- first occurrence of each step only
-    group by user_id, experiment_id, variant
+clicked as (
+    select *, list_min(list_filter(clicks, lambda t: t >= viewed_at)) as clicked_at
+    from users
+),
+
+carted as (
+    select *, list_min(list_filter(carts, lambda t: t >= clicked_at)) as carted_at
+    from clicked
 )
 
-select * from funnel_steps
+select
+    experiment_id,
+    user_id,
+    variant,
+    (viewed_at is not null)::int as reached_pageview,
+    (clicked_at is not null)::int as reached_click,
+    (carted_at is not null)::int as reached_cart,
+    coalesce(last_purchase_at >= carted_at, false)::int as reached_purchase
+from carted

@@ -129,3 +129,30 @@ def test_guardrails_have_one_row_each_even_if_named_twice(built):
         ("error_rate", "control", 2, 0.0), ("error_rate", "treatment", 1, 0.5),
         ("load_time_p50", "control", 2, 1000.0), ("load_time_p50", "treatment", 1, 900.0),
     ]
+
+
+@pytest.mark.parametrize("journey, steps", [
+    ("pageview click add_to_cart purchase", 4),
+    ("pageview click pageview add_to_cart click purchase add_to_cart", 4),      # on the first way through
+    ("purchase add_to_cart click pageview", 1),
+    ("pageview purchase click add_to_cart", 3),
+    ("click pageview add_to_cart click purchase add_to_cart purchase", 4),
+    ("pageview add_to_cart purchase", 1),
+    ("click add_to_cart purchase", 0),                  # nothing to start from
+    ("pageview&click&add_to_cart&purchase", 4),         # all within one second
+])
+def test_a_funnel_step_counts_only_after_the_one_before(journey, steps):
+    model = (ROOT / "warehouse/dbt_project/models/intermediate/int_user_funnel.sql").read_text()
+    events = [(kind, second) for second, kinds in enumerate(journey.split()) for kind in kinds.split("&")]
+    with duckdb.connect() as con:
+        con.execute("create table events (experiment_id text, user_id text, variant text, event_type text, event_ts timestamp)")
+        con.executemany("insert into events select 'exp', 'ann', 'control', ?, make_timestamp(0) + to_seconds(?)", events)
+        found = con.execute(model.replace("{{ ref('int_experiment_users') }}", "events")).fetchall()
+    assert found == [("exp", "ann", "control", *(int(step < steps) for step in range(4)))]
+
+
+def test_the_funnel_of_every_user(built):
+    """Ann bought something, but without a cart."""
+    assert built("select user_id, reached_pageview, reached_click, reached_cart, reached_purchase "
+                 "from int_user_funnel order by user_id") == [
+        ("ann", 1, 1, 0, 0), ("bob", 1, 1, 0, 0), ("cat", 1, 0, 0, 0)]

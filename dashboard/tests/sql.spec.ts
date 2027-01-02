@@ -39,6 +39,21 @@ test("the daily query returns a row per day and group", async ({ page }) => {
   await expect(page.getByRole("row").nth(1)).toContainText(/2026-06-01.*control.*0\.\d+/);
 });
 
+test("the funnel shows how many users took each step", async ({ page }) => {
+  await page.getByRole("button", { name: "Funnel by variant" }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText(/^2 rows/)).toBeVisible();
+  const headers = await page.getByRole("columnheader").allTextContents();
+  const cells = await page.getByRole("row").nth(1).getByRole("cell").allTextContents();
+  const value = (column: string) => Number(cells[headers.indexOf(column)]);
+  const steps = ["users", "viewed", "clicked", "added_to_cart", "bought"].map(value);
+  expect(steps).toEqual([...steps].sort((a, b) => b - a));
+  expect(value("bought")).toBeGreaterThan(0);
+  expect(value("view_to_click")).toBeCloseTo(value("clicked") / value("viewed"), 3);
+  expect(value("click_to_cart")).toBeCloseTo(value("added_to_cart") / value("clicked"), 3);
+  expect(value("cart_to_purchase")).toBeCloseTo(value("bought") / value("added_to_cart"), 3);
+});
+
 test("mistakes and forbidden statements are explained", async ({ page, allow }) => {
   allow(/status of 4(00|22)/);     // a mistake, and a forbidden statement
   const ask = async (sql: string) => {

@@ -55,6 +55,19 @@ deterministic everywhere.
 Phase 1 is headless (CLI). The `analysis.py` orchestration layer is written so
 the future API can reuse it unchanged.
 
+All three are there by now, and the API does reuse it.
+
+### 6. The funnel checks the order of its steps
+The spec wants a funnel that respects the order of events, but its query only asks whether
+each event ever happened. Then a purchase from before the first click counts as its result.
+In `int_user_funnel` a step counts only if it came after the one before. The demo has the
+same numbers either way, because its users do everything in order.
+
+### 7. No Snowflake
+DuckDB does the whole job, also with ten million events ([ADR-019](ADR-019-incremental-builds.md)),
+and Snowflake costs money once its trial is over. [ADR-006](ADR-006-duckdb.md) says what moving
+there would take.
+
 ## Consequences
 The analytical spine — the part that carries the interview/portfolio value — is
 complete and tested. The deferred layers sit on top of a verified core.

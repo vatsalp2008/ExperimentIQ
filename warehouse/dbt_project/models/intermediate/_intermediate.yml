@@ -26,4 +26,4 @@ models:
     description: "Visits, rebuilt from the times of the events alone."
 
   - name: int_user_funnel
-    description: "How far each user got: page view, click, cart, purchase."
+    description: "How far each user got: page view, click, cart, purchase. A step counts only after the one before."

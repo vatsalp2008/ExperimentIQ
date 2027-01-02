@@ -45,11 +45,13 @@ order by country, variant`,
   },
   {
     label: "Funnel by variant",
-    sql: (id) => `-- How far users got. Each step counts once per user.
+    sql: (id) => `-- How far users got. A step counts only if it came after the one before.
 select variant, count(*) as users,
-       round(avg(reached_click), 4) as clicked,
-       round(avg(reached_cart), 4) as added_to_cart,
-       round(avg(reached_purchase), 4) as bought
+       sum(reached_pageview) as viewed, sum(reached_click) as clicked,
+       sum(reached_cart) as added_to_cart, sum(reached_purchase) as bought,
+       round(clicked / nullif(viewed, 0), 4) as view_to_click,
+       round(added_to_cart / nullif(clicked, 0), 4) as click_to_cart,
+       round(bought / nullif(added_to_cart, 0), 4) as cart_to_purchase
 from int_user_funnel
 where experiment_id = '${id}'
 group by variant
